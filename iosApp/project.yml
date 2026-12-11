@@ -59,7 +59,7 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           # Gradle needs JDK 21 (the system default may be newer).
-          export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
+          export JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null || echo "$JAVA_HOME")"
           cd "$SRCROOT/.."
           ./gradlew :shared:embedAndSignAppleFrameworkForXcode
   YumeWidget:

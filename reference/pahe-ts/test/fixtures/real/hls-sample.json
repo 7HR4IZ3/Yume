@@ -1,0 +1,9 @@
+{
+  "keyHex": "bbacdcc888b5be98cd206dcb8fabbd0d",
+  "segments": {
+    "1": "18be0f1ad287c513e6f4365f6a4a02c7131ce1fa1ef12bc8f2a01a86cc564267",
+    "5": "93e67f16b168c380bd6b59ca50d296b93e0df3f410883b4e91b6334af8811dd1",
+    "6": "2f8dc27acf0ecdb7e939d2c602afa36b49656c145240bc89beeca4283d8e6e4e"
+  },
+  "note": "first 32 ciphertext bytes of real segments; key is the public mon.key from the same stream"
+}

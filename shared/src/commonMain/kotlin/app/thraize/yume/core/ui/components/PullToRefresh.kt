@@ -1,5 +1,6 @@
 package app.thraize.yume.core.ui.components
 
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -39,6 +40,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import app.thraize.yume.core.nav.LocalPageShowing
+import app.thraize.yume.core.ui.ShellCommand
+import app.thraize.yume.core.ui.ShellCommands
 import app.thraize.yume.core.ui.rememberHaptics
 import app.thraize.yume.core.ui.theme.Yume
 import kotlinx.coroutines.delay
@@ -60,7 +64,7 @@ fun PullToRefresh(
     enabled: Boolean = true,
     /** How far below the top edge (under the status bar) the ring sits, to clear whatever header the page has. */
     indicatorTop: Dp = 12.dp,
-    content: @Composable () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) {
     val c = Yume.colors
     val haptics = rememberHaptics()
@@ -79,6 +83,12 @@ fun PullToRefresh(
             withTimeoutOrNull(MAX_SPIN_MS) { snapshotFlow { refreshingNow }.first { !it } }
             busy = false
         }
+    }
+
+    // A mouse can't pull: a desktop window's refresh key and button do the same for the page that is showing.
+    val showing = LocalPageShowing.current
+    LaunchedEffect(showing) {
+        if (showing) ShellCommands.flow.collect { if (it == ShellCommand.Refresh && enabledNow && !busy) { busy = true; onRefreshNow() } }
     }
 
     fun setPull(value: Float) {

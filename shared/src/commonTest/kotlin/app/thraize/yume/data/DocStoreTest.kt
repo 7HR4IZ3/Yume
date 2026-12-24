@@ -6,12 +6,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
+import okio.ForwardingFileSystem
+import okio.IOException
+import okio.Path
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 import kotlin.test.Test
@@ -56,6 +60,26 @@ class DocStoreTest {
                 doc.update { it.copy(state = "Done") }
                 withTimeout(5_000) { while (runCatching { fs.read(path) { readUtf8() } }.getOrNull()?.contains("Done") != true) delay(2) }
             }
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aFailedWriteIsTriedAgainAndDoesNotEndSaving() = runTest {
+        withContext(Dispatchers.Default) {
+            val scope = CoroutineScope(SupervisorJob())
+            val disk = FakeFileSystem()
+            val path = "/d/c.json".toPath()
+            val failures = MutableStateFlow(2)
+            val flaky = object : ForwardingFileSystem(disk) {
+                override fun atomicMove(source: Path, target: Path) {
+                    if (failures.value > 0) { failures.value--; throw IOException("file is in use") }
+                    super.atomicMove(source, target)
+                }
+            }
+            val doc = DocStore(JsonStore(flaky, path, Counter.serializer(), Counter()), scope)
+            doc.update { it.copy(state = "Done") }
+            withTimeout(5_000) { while (runCatching { disk.read(path) { readUtf8() } }.getOrNull()?.contains("Done") != true) delay(5) }
             scope.cancel()
         }
     }

@@ -1,5 +1,20 @@
 package app.thraize.yume.feature.home
 
+import kotlinx.coroutines.delay
+import app.thraize.yume.core.util.AppLifecycle
+import app.thraize.yume.core.ui.components.rowCoverWidth
+import app.thraize.yume.core.ui.components.Wordmark
+import app.thraize.yume.core.ui.PageScrollbar
+import app.thraize.yume.core.ui.LocalDesktop
+import app.thraize.yume.core.nav.LocalPageShowing
+import androidx.compose.ui.draw.blur
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.hoverable
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -24,7 +39,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -56,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.dp
 import app.thraize.yume.core.nav.BrowseSpec
+import app.thraize.yume.core.ui.components.ScrollRow
 import app.thraize.yume.core.ui.LocalLandscape
 import app.thraize.yume.core.ui.components.AnimeCard
 import app.thraize.yume.core.ui.components.CoverImage
@@ -119,12 +134,15 @@ fun HomeScreen(
         modifier = modifier.fillMaxSize(),
         indicatorTop = 84.dp,
     ) {
+        val desktop = LocalDesktop.current
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = listState,
             contentPadding = PaddingValues(bottom = 140.dp),
         ) {
-            stickyHeader(key = "sticky") {
+            // A desktop window has its own toolbar, and leads with the featured shows.
+            if (desktop && state.hero.isNotEmpty()) item(key = "hero") { HeroBanner(state.hero) { onOpenAnime(it.id) } }
+            if (!desktop) stickyHeader(key = "sticky") {
                 StickyBar(
                     stuck = stuck,
                     canContinue = continueItems.isNotEmpty(),
@@ -134,12 +152,12 @@ fun HomeScreen(
                 )
             }
             if (continueItems.isNotEmpty()) {
-                item(key = "continue") { ContinueRow(continueItems, onContinue) }
+                item(key = "continue") { if (desktop) ContinueCards(continueItems, onContinue) else ContinueRow(continueItems, onContinue) }
             }
             if (airingToday.isNotEmpty()) item(key = "today") { AiringTodayRow(airingToday) { onOpenAnime(it) } }
             when {
                 state.hero.isNotEmpty() || state.rails.isNotEmpty() -> {
-                    if (state.hero.isNotEmpty()) item(key = "hero") { HeroCarousel(state.hero) { onOpenAnime(it.id) } }
+                    if (!desktop && state.hero.isNotEmpty()) item(key = "hero") { HeroCarousel(state.hero) { onOpenAnime(it.id) } }
                     items(state.rails, key = { it.id }) { rail ->
                         RailRow(rail, onOpen = { onOpenAnime(it.id) }, onMore = { onOpenBrowse(rail.spec) })
                     }
@@ -170,15 +188,7 @@ fun HomeScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun Wordmark(modifier: Modifier = Modifier) {
-    val c = Yume.colors
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text("yume", style = YumeType.wordmark, color = c.ink)
-        Box(Modifier.padding(start = 3.dp, top = 14.dp).size(8.dp).clip(CircleShape).background(c.accent))
+        PageScrollbar(listState, Modifier.align(Alignment.CenterEnd))
     }
 }
 
@@ -355,6 +365,78 @@ private fun HeroCard(anime: Anime, pageOffset: Float, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The desktop's featured show: its wide picture across the page with the words on the left and the cover on the right. It moves on
+ * by itself every few seconds, unless the mouse is on it.
+ */
+@Composable
+private fun HeroBanner(items: List<Anime>, onOpen: (Anime) -> Unit) {
+    val c = Yume.colors
+    var index by remember(items) { mutableIntStateOf(0) }
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    val showing = LocalPageShowing.current
+    val foreground by AppLifecycle.inForeground.collectAsState()
+    LaunchedEffect(index, hovered, showing, foreground) {
+        if (!hovered && showing && foreground && items.size > 1) { delay(9_000); index = (index + 1) % items.size }
+    }
+    val shape = RoundedCornerShape(24.dp)
+    Box(Modifier.padding(horizontal = 24.dp).padding(top = 2.dp, bottom = 10.dp).fillMaxWidth().height(380.dp).hoverable(hover).clip(shape)) {
+        Crossfade(items[index.coerceIn(items.indices)], animationSpec = tween(500), label = "hero") { anime ->
+            Box(Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = "Open ${anime.title}") { onOpen(anime) }) {
+                // Without a wide picture the cover stands in, blurred: stretched this far it would only show its grain.
+                CoverImage(
+                    url = anime.bannerUrl ?: anime.coverUrl, seed = anime.id.toString(), tint = parseHexColor(anime.coverColor),
+                    modifier = Modifier.fillMaxSize().then(if (anime.bannerUrl == null) Modifier.blur(36.dp) else Modifier),
+                )
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.88f), 0.55f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black.copy(alpha = 0.25f))))
+                Row(Modifier.fillMaxSize().padding(start = 36.dp, end = 64.dp, top = 32.dp, bottom = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            anime.scoreOutOf10?.let { HeroTag(ratingText(it), YumeIcons.Star, c.star) }
+                            anime.episodes?.let { HeroTag("$it eps", YumeIcons.Play, Color.White.copy(alpha = 0.85f)) }
+                        }
+                        Text(anime.title, style = YumeType.heroTitle.copy(fontSize = 34.sp, lineHeight = 40.sp), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 14.dp).widthIn(max = 640.dp))
+                        val byline = (anime.studios.take(1) + anime.genres.take(3)).filter { it.isNotBlank() }.joinToString(" · ")
+                        if (byline.isNotEmpty()) Text(byline, style = YumeType.caption, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                        if (anime.description.isNotBlank()) Text(
+                            anime.description.replace(Regex("\\s+"), " "), style = YumeType.body, color = Color.White.copy(alpha = 0.82f), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 12.dp).widthIn(max = 600.dp),
+                        )
+                        Row(Modifier.padding(top = 20.dp)) { PillButton(onClick = { onOpen(anime) }, text = "Watch", icon = YumeIcons.Play) }
+                    }
+                    CoverImage(
+                        url = anime.coverUrl, seed = anime.id.toString(), tint = parseHexColor(anime.coverColor), contentDescription = anime.title,
+                        modifier = Modifier.width(196.dp).aspectRatio(2f / 3f).shadow(18.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)),
+                    )
+                }
+            }
+        }
+        if (items.size > 1) {
+            // One dash for each show: click one to jump to it.
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                items.forEachIndexed { i, anime ->
+                    Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = anime.title) { index = i }.padding(horizontal = 4.dp, vertical = 8.dp)) {
+                        Box(Modifier.width(if (i == index) 26.dp else 14.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i == index) 0.95f else 0.35f)))
+                    }
+                }
+            }
+            if (hovered) {
+                HeroArrow(YumeIcons.ChevronLeft, "Previous", Modifier.align(Alignment.CenterStart)) { index = (index - 1 + items.size) % items.size }
+                HeroArrow(YumeIcons.ChevronRight, "Next", Modifier.align(Alignment.CenterEnd)) { index = (index + 1) % items.size }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroArrow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.fillMaxHeight().width(44.dp).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(24.dp)) }
+}
+
 /** A small frosted tag on the hero: the score, the episode count. */
 @Composable
 private fun HeroTag(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color) {
@@ -375,12 +457,12 @@ private fun HeroTag(text: String, icon: androidx.compose.ui.graphics.vector.Imag
 private fun RailRow(rail: Rail, onOpen: (Anime) -> Unit, onMore: () -> Unit) {
     Column(Modifier.padding(top = 22.dp)) {
         SectionHeader(rail.id, rail.icon, rail.label, onMore)
-        LazyRow(
+        ScrollRow(
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(rail.items, key = { it.id }) { anime ->
-                AnimeCard(anime, onClick = { onOpen(anime) }, modifier = Modifier.width(128.dp))
+                AnimeCard(anime, onClick = { onOpen(anime) }, modifier = Modifier.width(rowCoverWidth))
             }
         }
     }
@@ -391,7 +473,7 @@ private fun RailRow(rail: Rail, onOpen: (Anime) -> Unit, onMore: () -> Unit) {
 private fun ContinueRow(items: List<WatchProgress>, onContinue: (WatchProgress) -> Unit) {
     Column(Modifier.padding(top = 6.dp)) {
         SectionHeader("continue", YumeIcons.Play, "Continue watching")
-        LazyRow(
+        ScrollRow(
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -411,11 +493,45 @@ private fun ContinueRow(items: List<WatchProgress>, onContinue: (WatchProgress) 
     }
 }
 
+/** Unfinished episodes on a desktop: wide cards with the cover, the words and how far beside it. */
+@Composable
+private fun ContinueCards(items: List<WatchProgress>, onContinue: (WatchProgress) -> Unit) {
+    val c = Yume.colors
+    Column(Modifier.padding(top = 14.dp)) {
+        SectionHeader("continue", YumeIcons.Play, "Continue watching")
+        ScrollRow(contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(items, key = { it.key }) { p ->
+                val source = remember { MutableInteractionSource() }
+                val hovered by source.collectIsHoveredAsState()
+                val shape = RoundedCornerShape(16.dp)
+                Row(
+                    Modifier.width(330.dp).height(112.dp).clip(shape).background(c.surface).border(1.dp, if (hovered) c.accent else c.hairline, shape)
+                        .hoverable(source).clickable(role = Role.Button, onClickLabel = "Continue ${p.title}") { onContinue(p) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.fillMaxHeight().aspectRatio(0.72f), contentAlignment = Alignment.Center) {
+                        CoverImage(url = p.coverUrl, seed = p.animeId?.toString() ?: p.key, tint = parseHexColor(p.coverColor), contentDescription = p.title, modifier = Modifier.fillMaxSize())
+                        if (hovered) Box(Modifier.size(38.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) { Icon(YumeIcons.Play, null, tint = Color(0xFF111016), modifier = Modifier.size(18.dp)) }
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(p.title, style = YumeType.button, color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        p.subtitle?.let { Text(it, style = YumeType.small, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(c.inkSoft.copy(alpha = 0.2f))) {
+                            Box(Modifier.fillMaxWidth(p.fraction).fillMaxHeight().clip(CircleShape).background(c.accent))
+                        }
+                        Text(timeLeftText(p.durationMs - p.positionMs).orEmpty(), style = YumeType.small, color = c.inkSoft, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ViewedRow(items: List<app.thraize.yume.data.ViewedAnime>, onOpen: (Int) -> Unit) {
     Column(Modifier.padding(top = 22.dp)) {
         SectionHeader("viewed", YumeIcons.Clock, "Recently viewed")
-        LazyRow(
+        ScrollRow(
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -426,7 +542,7 @@ private fun ViewedRow(items: List<app.thraize.yume.data.ViewedAnime>, onOpen: (I
                     seed = v.animeId.toString(),
                     coverColor = v.coverColor,
                     onClick = { onOpen(v.animeId) },
-                    modifier = Modifier.width(110.dp),
+                    modifier = Modifier.width(if (LocalDesktop.current) 132.dp else 110.dp),
                 )
             }
         }
@@ -438,7 +554,7 @@ private fun ViewedRow(items: List<app.thraize.yume.data.ViewedAnime>, onOpen: (I
 private fun GenreStrip(onTap: (String) -> Unit) {
     Column(Modifier.padding(top = 22.dp)) {
         SectionHeader("genres", YumeIcons.Leaf, "Browse by genre")
-        LazyRow(
+        ScrollRow(
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -454,12 +570,12 @@ private fun GenreStrip(onTap: (String) -> Unit) {
 private fun AiringTodayRow(items: List<ScheduleItem>, onOpen: (Int) -> Unit) {
     Column(Modifier.padding(top = 6.dp)) {
         SectionHeader("today", YumeIcons.Clock, "Airing today")
-        LazyRow(contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        ScrollRow(contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(items, key = { it.id }) { s ->
                 PosterCard(
                     title = s.anime.title, coverUrl = s.anime.coverUrl, seed = s.anime.id.toString(), coverColor = s.anime.coverColor,
                     badge = "Ep ${s.episode}", subtitle = timeOfDay(s.airingAt),
-                    onClick = { onOpen(s.anime.id) }, modifier = Modifier.width(128.dp),
+                    onClick = { onOpen(s.anime.id) }, modifier = Modifier.width(rowCoverWidth),
                 )
             }
         }
@@ -477,7 +593,7 @@ private fun MoodStrip(library: List<app.thraize.yume.data.LibraryEntry>, onOpen:
     val liked = library.filter { it.shelf == app.thraize.yume.data.Shelf.Completed || it.shelf == app.thraize.yume.data.Shelf.Watching }.take(2)
     Column(Modifier.padding(top = 22.dp)) {
         SectionHeader("moods", YumeIcons.Sparkle, "What's the mood?")
-        LazyRow(contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ScrollRow(contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(app.thraize.yume.data.Moods.all, key = { _, m -> m.key }) { i, m ->
                 MoodTile(m.label, m.hint, c.pastels[i % c.pastels.size]) { onOpen(BrowseSpec.Mood(m.key, m.label)) }
             }

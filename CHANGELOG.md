@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Windows and Linux app, with a libmpv player, keyboard shortcuts, full screen and a small player window that stays on top.
+- A desktop layout for it: sidebar, search field, two-pane settings, a week-wide schedule, right-click menus, a control bar in the player, and keyboard shortcuts throughout.
+
+### Fixed
+- Filipino audio is no longer listed as Finnish.
+- A failed write no longer stops settings, progress and downloads from being saved for the rest of the session.
+- An episode queued just as the previous download finished could wait forever.
+- Continue watching opens a saved episode at once when there is no connection.
+
 ## [0.1.0] - 2026-12-11
 
 First public version.

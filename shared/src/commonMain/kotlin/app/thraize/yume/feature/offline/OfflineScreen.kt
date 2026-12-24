@@ -1,5 +1,8 @@
 package app.thraize.yume.feature.offline
 
+import app.thraize.yume.core.ui.readableWidth
+import app.thraize.yume.core.ui.PageScrollbar
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,38 +90,42 @@ fun OfflineScreen(
     val shows = ready.groupBy { it.animeId }.values.sortedBy { it.first().title }
     val watched = ready.filter { prog.items["a${it.animeId}:e${it.episode}"]?.watched == true }
 
-    Column(modifier.fillMaxSize().statusBarsPadding()) {
-        Text("Offline", style = YumeType.screenTitle, color = c.ink, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 6.dp))
-        if (doc.items.isEmpty()) {
-            EmptyState(
-                icon = YumeIcons.Download, title = "Nothing saved", tint = c.pastels[3],
-                hint = "Save episodes from a show's page, or from the player, to watch them with no connection.", modifier = Modifier.padding(top = 70.dp),
-            )
-        } else {
-            LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                item(key = "storage") {
-                    StorageCard(
-                        shows = shows, totalBytes = doc.items.sumOf { it.bytes }, capGb = s.storageCapGb,
-                        watchedBytes = watched.sumOf { it.bytes }, watchedCount = watched.size,
-                        onDeleteWatched = { confirmWatched = true }, onClearAll = { confirmAll = true },
-                    )
-                }
-                if (active.isNotEmpty()) {
-                    item(key = "active-h") { SectionHeader("active", YumeIcons.Download, "Saving", null) }
-                    items(active, key = { it.id }) { item -> ActiveRow(item, live[item.id], waitingForWifi, downloads, onClick = { onOpenAnime(item.animeId) }) }
-                }
-                if (shows.isNotEmpty()) {
-                    item(key = "ready-h") { SectionHeader("ready", YumeIcons.DownloadDone, "Ready to watch", null) }
-                    items(shows, key = { "show-${it.first().animeId}" }) { eps ->
-                        ShowCard(
-                            eps = eps.sortedBy { it.episode }, isWatched = { prog.items["a${it.animeId}:e${it.episode}"]?.watched == true },
-                            downloads = downloads, onOpen = { onOpenAnime(eps.first().animeId) },
-                            onPlay = { item -> scope.launch { downloads.playRequest(item)?.let(onPlay) } },
+    val list = rememberLazyListState()
+    Box(modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().readableWidth().statusBarsPadding()) {
+            Text("Offline", style = YumeType.screenTitle, color = c.ink, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 6.dp))
+            if (doc.items.isEmpty()) {
+                EmptyState(
+                    icon = YumeIcons.Download, title = "Nothing saved", tint = c.pastels[3],
+                    hint = "Save episodes from a show's page, or from the player, to watch them with no connection.", modifier = Modifier.padding(top = 70.dp),
+                )
+            } else {
+                LazyColumn(state = list, contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    item(key = "storage") {
+                        StorageCard(
+                            shows = shows, totalBytes = doc.items.sumOf { it.bytes }, capGb = s.storageCapGb,
+                            watchedBytes = watched.sumOf { it.bytes }, watchedCount = watched.size,
+                            onDeleteWatched = { confirmWatched = true }, onClearAll = { confirmAll = true },
                         )
+                    }
+                    if (active.isNotEmpty()) {
+                        item(key = "active-h") { SectionHeader("active", YumeIcons.Download, "Saving", null) }
+                        items(active, key = { it.id }) { item -> ActiveRow(item, live[item.id], waitingForWifi, downloads, onClick = { onOpenAnime(item.animeId) }) }
+                    }
+                    if (shows.isNotEmpty()) {
+                        item(key = "ready-h") { SectionHeader("ready", YumeIcons.DownloadDone, "Ready to watch", null) }
+                        items(shows, key = { "show-${it.first().animeId}" }) { eps ->
+                            ShowCard(
+                                eps = eps.sortedBy { it.episode }, isWatched = { prog.items["a${it.animeId}:e${it.episode}"]?.watched == true },
+                                downloads = downloads, onOpen = { onOpenAnime(eps.first().animeId) },
+                                onPlay = { item -> scope.launch { downloads.playRequest(item)?.let(onPlay) } },
+                            )
+                        }
                     }
                 }
             }
         }
+        PageScrollbar(list, Modifier.align(Alignment.CenterEnd))
     }
 
     if (confirmAll) {

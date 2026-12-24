@@ -15,15 +15,17 @@ class ContinueWatching(
     suspend fun request(p: WatchProgress): PlayRequest? {
         val id = p.animeId ?: return null
         val episode = p.episode ?: return null
-        // The catalog may be unreachable (offline): what the progress remembers is enough to play a saved copy.
+        val mode = if (settings.value.preferDub) AudioMode.Dub else AudioMode.Sub
+        // What the progress remembers is enough to play a saved copy, without waiting for a catalog that may be unreachable.
+        val remembered = Anime(id = id, title = p.title, coverUrl = p.coverUrl, coverColor = p.coverColor)
+        resolver.request(remembered, episode, mode, offlineOnly = true)?.let { return it }
         val anime = try {
             repo.detail(id).anime
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Anime(id = id, title = p.title, coverUrl = p.coverUrl, coverColor = p.coverColor)
+            remembered
         }
-        val mode = if (settings.value.preferDub) AudioMode.Dub else AudioMode.Sub
         return resolver.request(anime, episode, mode)
     }
 }

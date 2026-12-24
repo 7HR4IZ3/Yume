@@ -1,5 +1,7 @@
 package app.thraize.yume.feature.stats
 
+import app.thraize.yume.core.ui.readableWidth
+import app.thraize.yume.core.ui.LocalDesktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,9 +48,9 @@ fun StatsScreen(onBack: () -> Unit, progress: ProgressStore = koinInject()) {
     val c = Yume.colors
     val doc by progress.state.collectAsState()
     val stats = remember(doc) { WatchStats.compute(doc.items.values, nowMillis(), TimeZone.currentSystemDefault()) }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().readableWidth().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            RoundIconButton(YumeIcons.ChevronLeft, "Back", onBack)
+            if (!LocalDesktop.current) RoundIconButton(YumeIcons.ChevronLeft, "Back", onBack)
             Text("Your year", style = YumeType.screenTitle, color = c.ink)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {

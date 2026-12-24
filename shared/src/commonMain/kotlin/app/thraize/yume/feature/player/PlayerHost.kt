@@ -1,5 +1,8 @@
 package app.thraize.yume.feature.player
 
+import app.thraize.yume.core.ui.LocalDesktop
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -105,6 +108,10 @@ class PlayerMotion(private val scope: CoroutineScope) {
     fun animateExpansion(to: Float) { target = to; scope.launch { expansion.animateTo(to, settle) } }
 }
 
+/** The desktop's folded player: how wide it is, and the strip of words and buttons under its picture. */
+private val MINI_CARD_WIDTH = 344.dp
+private val MINI_CARD_WORDS = 64.dp
+
 private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
 private fun lerpRect(a: Rect, b: Rect, t: Float) = Rect(lerpF(a.left, b.left, t), lerpF(a.top, b.top, t), lerpF(a.right, b.right, t), lerpF(a.bottom, b.bottom, t))
 
@@ -112,6 +119,8 @@ private fun lerpRect(a: Rect, b: Rect, t: Float) = Rect(lerpF(a.left, b.left, t)
  * The one player of the app, drawn over every screen. Collapsed, it is a bar above the dock with the live picture in it;
  * open, it is the full player. In between, the picture, the backdrop and the corners are all interpolated, so pulling it
  * down shrinks the very same picture into the bar (and tapping the bar grows it back) like YouTube does.
+ *
+ * In a desktop window it folds into a card at the bottom right instead, the picture over its words, out of the page's way.
  *
  * [miniBottom] is the gap left under the bar for the dock; [hideMini] tucks the bar away while a sheet needs the space.
  */
@@ -140,6 +149,7 @@ fun PlayerHost(miniBottom: Dp, hideMini: Boolean, session: PlayerSession = koinI
     val player by controller.state.collectAsState()
     var swipeX by remember { mutableFloatStateOf(0f) }
     val swipeAnim by animateFloatAsState(swipeX, label = "mini-swipe")
+    val desktop = LocalDesktop.current
     val hidden by animateFloatAsState(if (hideMini && minimized) 1f else 0f, label = "mini-hide")
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -157,9 +167,13 @@ fun PlayerHost(miniBottom: Dp, hideMini: Boolean, session: PlayerSession = koinI
             val barH = 72.dp.toPx()
             val side = 16.dp.toPx()
             val barBottom = h - navBottom - miniBottom.toPx()
-            val bar = Rect(side, barBottom - barH, w - side, barBottom)
             val inset = 8.dp.toPx()
-            val miniVideo = Rect(bar.left + inset, bar.top + inset, bar.left + inset + 100.dp.toPx(), bar.top + inset + 56.dp.toPx())
+            val cardW = MINI_CARD_WIDTH.toPx()
+            val cardVideoH = (cardW - 2 * inset) * 9f / 16f
+            val bar = if (desktop) Rect(w - side - cardW, barBottom - MINI_CARD_WORDS.toPx() - cardVideoH - inset, w - side, barBottom)
+            else Rect(side, barBottom - barH, w - side, barBottom)
+            val miniVideo = if (desktop) Rect(bar.left + inset, bar.top + inset, bar.right - inset, bar.top + inset + cardVideoH)
+            else Rect(bar.left + inset, bar.top + inset, bar.left + inset + 100.dp.toPx(), bar.top + inset + 56.dp.toPx())
             // Full screen the picture is a 16:9 band in the middle in portrait, the whole screen in landscape or when filling.
             val band = w * 9f / 16f
             val portraitBand = !landscape && band * 1.25f < h
@@ -193,6 +207,7 @@ fun PlayerHost(miniBottom: Dp, hideMini: Boolean, session: PlayerSession = koinI
                 .clip(cardShape)
                 .background(lerp(Color(0xFF16151C), Color.Black, e))
                 .then(if (e < 0.01f) Modifier.border(1.dp, Color.White.copy(alpha = 0.10f), cardShape) else Modifier)
+                .then(if (desktop && e < 0.05f) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
                 // Collapsed: tap to open, drag up to pull it open with the finger, swipe sideways to put it away.
                 .pointerInput(Unit) {
                     detectTapGestures { if (motion.expansion.value < 0.05f) session.expand() }
@@ -242,7 +257,7 @@ fun PlayerHost(miniBottom: Dp, hideMini: Boolean, session: PlayerSession = koinI
         // The bar's own words and buttons, fading out as soon as it starts to grow.
         if (miniAlpha > 0.01f) {
             Box(Modifier.at(bar, hideDy).graphicsLayer { alpha = miniAlpha }) {
-                MiniBarContent(current, session, Modifier.padding(start = 120.dp, end = 8.dp).fillMaxSize())
+                MiniBarContent(current, session, if (desktop) Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(MINI_CARD_WORDS).padding(start = 16.dp, end = 10.dp) else Modifier.padding(start = 120.dp, end = 8.dp).fillMaxSize())
                 val fraction = if (player.durationMs > 0) (player.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f) else 0f
                 Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp).fillMaxWidth().height(2.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))) {
                     Box(Modifier.fillMaxWidth(fraction).height(2.dp).background(Yume.colors.accent))

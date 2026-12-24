@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +30,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,9 +45,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.thraize.yume.core.ui.LocalDesktop
+import app.thraize.yume.core.ui.LocalWindowControls
 import app.thraize.yume.core.ui.icons.YumeIcons
+import app.thraize.yume.core.ui.rightClick
 import app.thraize.yume.core.ui.theme.Yume
 import app.thraize.yume.core.ui.theme.YumeType
 import app.thraize.yume.core.util.parseHexColor
@@ -75,6 +83,10 @@ fun StatusDot(status: AnimeStatus) {
     )
 }
 
+/** The narrowest a cover gets in a grid, and its width in a row: larger in a desktop window, which is watched from further away. */
+val gridCoverMin: Dp @Composable get() = if (LocalDesktop.current) 148.dp else 104.dp
+val rowCoverWidth: Dp @Composable get() = if (LocalDesktop.current) 156.dp else 128.dp
+
 /**
  * Cover + score badge + two-line title. The one card every list uses, drawn from plain values so the Library (which
  * keeps only a snapshot) and a fresh AniList result look the same. Width comes from the caller's [modifier].
@@ -103,10 +115,15 @@ fun PosterCard(
     // Pressing a cover sinks it a little, and it springs back on release.
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.7f, stiffness = 500f))
+    // Under a mouse it lifts instead, and the keyboard's place is ringed.
+    val hovered by press.collectIsHoveredAsState()
+    val focused by press.collectIsFocusedAsState()
+    val ring = focused && LocalWindowControls.current?.keyboardInUse == true
+    val scale by animateFloatAsState(if (pressed) 0.96f else if (hovered) 1.025f else 1f, spring(dampingRatio = 0.7f, stiffness = 500f))
     Column(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
+            .rightClick(onLongClick)
             .combinedClickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(
@@ -115,7 +132,7 @@ fun PosterCard(
                 .aspectRatio(2f / 3f)
                 .shadow(8.dp, shape, ambientColor = Color.Transparent, spotColor = c.ink.copy(alpha = 0.16f))
                 .clip(shape)
-                .border(1.dp, c.hairline, shape),
+                .border(if (ring) 3.dp else 1.dp, if (ring || hovered) c.accent else c.hairline, shape),
         ) {
             CoverImage(
                 url = coverUrl,
@@ -198,6 +215,10 @@ fun AnimeCard(
     progress: Float? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
+    // With a mouse, a right click puts the show on a shelf from wherever it is listed.
+    val mouse = LocalWindowControls.current != null
+    var menu by remember { mutableStateOf(false) }
+    if (menu) AnimeMenu(anime, onOpen = onClick, onDismiss = { menu = false })
     PosterCard(
         title = anime.title,
         coverUrl = anime.coverUrl,
@@ -208,7 +229,7 @@ fun AnimeCard(
         badge = badge,
         progress = progress,
         onClick = onClick,
-        onLongClick = onLongClick,
+        onLongClick = onLongClick ?: if (mouse) ({ menu = true }) else null,
         modifier = modifier,
     )
 }

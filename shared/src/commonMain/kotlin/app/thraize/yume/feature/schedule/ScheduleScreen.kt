@@ -1,10 +1,16 @@
 package app.thraize.yume.feature.schedule
 
+import app.thraize.yume.core.ui.PageScrollbar
+import app.thraize.yume.core.ui.LocalDesktop
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import app.thraize.yume.core.ui.components.ScrollRow
+import app.thraize.yume.core.ui.components.mouseDragScroll
 import app.thraize.yume.core.ui.components.IconSegmented
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,7 +75,9 @@ fun ScheduleScreen(
     val ui by viewModel.state.collectAsState()
     val lib by library.state.collectAsState()
     var mineOnly by remember { mutableStateOf(false) }
-    var week by remember { mutableStateOf(false) }
+    // A desktop has the room to open on the whole week.
+    val desktop = LocalDesktop.current
+    var week by remember { mutableStateOf(desktop) }
     val now = nowSeconds()
 
     PullToRefresh(
@@ -106,7 +113,7 @@ fun ScheduleScreen(
             }
 
             if (ui.days.isNotEmpty() && !week) {
-                LazyRow(
+                ScrollRow(
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -146,13 +153,17 @@ fun ScheduleScreen(
                             modifier = Modifier.padding(top = 60.dp),
                         )
                     } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 140.dp),
-                            verticalArrangement = Arrangement.spacedBy(0.dp),
-                        ) {
-                            items(shown, key = { it.id }) { item ->
-                                ScheduleRow(item, now, inLibrary = item.anime.id in mine) { onOpenAnime(item.anime.id) }
+                        val list = rememberLazyListState()
+                        Box(Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                state = list, modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 140.dp),
+                            ) {
+                                items(shown, key = { it.id }) { item ->
+                                    ScheduleRow(item, now, inLibrary = item.anime.id in mine) { onOpenAnime(item.anime.id) }
+                                }
                             }
+                            PageScrollbar(list, Modifier.align(Alignment.CenterEnd))
                         }
                     }
                 }
@@ -222,36 +233,43 @@ private fun ScheduleRow(item: ScheduleItem, now: Long, inLibrary: Boolean, onCli
 @Composable
 private fun WeekGrid(ui: ScheduleUiState, mine: Set<Int>, mineOnly: Boolean, now: Long, onOpen: (Int) -> Unit) {
     val c = Yume.colors
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-            ui.days.forEachIndexed { i, day ->
-                val items = ui.byDay.getOrNull(i).orEmpty().let { list -> if (mineOnly) list.filter { it.anime.id in mine } else list }
-                Column(Modifier.width(168.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) {
-                        Text("${day.dayOfMonth}", style = YumeType.sectionTitle, color = if (i == 0) c.accent else c.ink)
-                        Text(day.label, style = YumeType.chip, color = if (i == 0) c.accent else c.inkSoft)
-                    }
-                    if (items.isEmpty()) Text("Nothing", style = YumeType.small, color = c.inkSoft.copy(alpha = 0.6f), modifier = Modifier.padding(start = 4.dp))
-                    items.forEach { item ->
-                        val followed = item.anime.id in mine
-                        val aired = item.airingAt <= now
-                        val shape = RoundedCornerShape(16.dp)
-                        Row(
-                            Modifier.fillMaxWidth().clip(shape).background(c.surface).border(if (followed) 1.5.dp else 1.dp, if (followed) c.accent else c.hairline, shape)
-                                .clickable(role = Role.Button) { onOpen(item.anime.id) }.padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CoverImage(url = item.anime.coverUrl, seed = item.anime.id.toString(), tint = parseHexColor(item.anime.coverColor), contentDescription = item.anime.title, modifier = Modifier.width(40.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)))
-                            Column(Modifier.weight(1f)) {
-                                Text(timeOfDay(item.airingAt), style = YumeType.chip, color = if (aired) c.inkSoft else c.accent)
-                                Text(item.anime.title, style = YumeType.small, color = if (aired) c.inkSoft else c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text("Ep ${item.episode}", style = YumeType.small, color = c.inkSoft)
+    val pageScroll = rememberScrollState()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // With room for all seven days they share the width; otherwise they keep a readable one and scroll sideways.
+        val dayWidth = ((maxWidth - 48.dp - 72.dp) / 7).coerceAtLeast(150.dp)
+        Column(Modifier.fillMaxSize().verticalScroll(pageScroll)) {
+            val weekScroll = rememberScrollState()
+            Row(Modifier.mouseDragScroll(weekScroll).horizontalScroll(weekScroll).padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                ui.days.forEachIndexed { i, day ->
+                    val items = ui.byDay.getOrNull(i).orEmpty().let { list -> if (mineOnly) list.filter { it.anime.id in mine } else list }
+                    Column(Modifier.width(dayWidth), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) {
+                            Text("${day.dayOfMonth}", style = YumeType.sectionTitle, color = if (i == 0) c.accent else c.ink)
+                            Text(day.label, style = YumeType.chip, color = if (i == 0) c.accent else c.inkSoft)
+                        }
+                        if (items.isEmpty()) Text("Nothing", style = YumeType.small, color = c.inkSoft.copy(alpha = 0.6f), modifier = Modifier.padding(start = 4.dp))
+                        items.forEach { item ->
+                            val followed = item.anime.id in mine
+                            val aired = item.airingAt <= now
+                            val shape = RoundedCornerShape(16.dp)
+                            Row(
+                                Modifier.fillMaxWidth().clip(shape).background(c.surface).border(if (followed) 1.5.dp else 1.dp, if (followed) c.accent else c.hairline, shape)
+                                    .clickable(role = Role.Button) { onOpen(item.anime.id) }.padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CoverImage(url = item.anime.coverUrl, seed = item.anime.id.toString(), tint = parseHexColor(item.anime.coverColor), contentDescription = item.anime.title, modifier = Modifier.width(40.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)))
+                                Column(Modifier.weight(1f)) {
+                                    Text(timeOfDay(item.airingAt), style = YumeType.chip, color = if (aired) c.inkSoft else c.accent)
+                                    Text(item.anime.title, style = YumeType.small, color = if (aired) c.inkSoft else c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text("Ep ${item.episode}", style = YumeType.small, color = c.inkSoft)
+                                }
                             }
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(140.dp))
         }
-        Spacer(Modifier.height(140.dp))
+        PageScrollbar(pageScroll, Modifier.align(Alignment.CenterEnd))
     }
 }

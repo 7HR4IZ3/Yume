@@ -1,5 +1,9 @@
 package app.thraize.yume.feature.library
 
+import app.thraize.yume.core.ui.components.gridCoverMin
+import app.thraize.yume.core.ui.LocalWindowControls
+import app.thraize.yume.core.ui.PageScrollbar
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -37,9 +40,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.thraize.yume.core.ui.components.ScrollRow
 import app.thraize.yume.core.ui.components.ChoiceChip
 import app.thraize.yume.core.ui.components.EmptyState
+import app.thraize.yume.core.ui.components.MenuRow
 import app.thraize.yume.core.ui.components.PillButton
+import app.thraize.yume.core.ui.components.menuTitle
+import app.thraize.yume.core.ui.components.menuTitlePadding
 import app.thraize.yume.core.ui.components.PosterCard
 import app.thraize.yume.core.ui.components.SheetHost
 import app.thraize.yume.core.ui.icons.YumeIcons
@@ -98,22 +105,22 @@ fun LibraryScreen(
         Text("Library", style = YumeType.screenTitle, color = c.ink, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 12.dp))
         if (doc.entries.isEmpty()) {
             EmptyState(
-                icon = YumeIcons.Library, title = "Nothing saved yet", hint = "Tap the bookmark on a show to keep it here, with your progress.",
+                icon = YumeIcons.Library, title = "Nothing saved yet", hint = if (LocalWindowControls.current != null) "Right-click a show, or use the bookmark on its page, to keep it here with your progress." else "Tap the bookmark on a show to keep it here, with your progress.",
                 modifier = Modifier.padding(top = 60.dp), action = { PillButton(onClick = onExplore, text = "Explore", icon = YumeIcons.Search) },
             )
             return@Column
         }
         if (queue.items.isNotEmpty()) QueueBlock(queue.items, queueOpen, { queueOpen = !queueOpen }, queueStore, onOpenAnime)
-        LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ScrollRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { ChoiceChip("All · ${doc.entries.size}", filter == null, { filter = null }) }
-            items(Shelf.entries, key = { it.name }) { s ->
+            items(Shelf.entries.filter { s -> doc.entries.any { it.shelf == s } }, key = { it.name }) { s ->
                 val n = doc.entries.count { it.shelf == s }
-                if (n > 0) ChoiceChip("${s.label} · $n", filter == s.name, { filter = if (filter == s.name) null else s.name })
+                ChoiceChip("${s.label} · $n", filter == s.name, { filter = if (filter == s.name) null else s.name })
             }
             items(doc.lists, key = { "list-$it" }) { name -> ChoiceChip(name, filter == name, { filter = if (filter == name) null else name }, icon = YumeIcons.Bookmark) }
             item { ChoiceChip("New list", false, { newList = true }, icon = YumeIcons.Sort) }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ScrollRow(contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(LibrarySort.entries, key = { it.name }) { s ->
                 Text(
                     s.label, style = YumeType.chip, color = if (sort == s) c.accent else c.inkSoft,
@@ -124,51 +131,42 @@ fun LibraryScreen(
             item { Text(if (onlyUnwatched) "✓ Unwatched" else "Unwatched", style = YumeType.chip, color = if (onlyUnwatched) c.accent else c.inkSoft, modifier = Modifier.clip(CircleShape).clickable(role = Role.Switch) { onlyUnwatched = !onlyUnwatched }.padding(horizontal = 10.dp, vertical = 6.dp)) }
             item { Text(if (onlyAiring) "✓ Airing" else "Airing", style = YumeType.chip, color = if (onlyAiring) c.accent else c.inkSoft, modifier = Modifier.clip(CircleShape).clickable(role = Role.Switch) { onlyAiring = !onlyAiring }.padding(horizontal = 10.dp, vertical = 6.dp)) }
         }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(104.dp),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 140.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            items(shown, key = { it.animeId }) { e ->
-                val seen = watched[e.animeId] ?: 0
-                val total = e.episodes
-                PosterCard(
-                    title = e.title, coverUrl = e.coverUrl, seed = e.animeId.toString(), coverColor = e.coverColor,
-                    subtitle = if (total != null && total > 0) "$seen / $total watched" else e.shelf.label,
-                    progress = if (total != null && total > 0 && seen > 0) seen.toFloat() / total else null,
-                    onClick = { onOpenAnime(e.animeId) }, onLongClick = { menuFor = e },
-                    modifier = Modifier.animateItem(),
-                )
+        val gridState = rememberLazyGridState()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Adaptive(gridCoverMin),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 140.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                items(shown, key = { it.animeId }) { e ->
+                    val seen = watched[e.animeId] ?: 0
+                    val total = e.episodes
+                    PosterCard(
+                        title = e.title, coverUrl = e.coverUrl, seed = e.animeId.toString(), coverColor = e.coverColor,
+                        subtitle = if (total != null && total > 0) "$seen / $total watched" else e.shelf.label,
+                        progress = if (total != null && total > 0 && seen > 0) seen.toFloat() / total else null,
+                        onClick = { onOpenAnime(e.animeId) }, onLongClick = { menuFor = e },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
             }
+            PageScrollbar(gridState, Modifier.align(Alignment.CenterEnd))
         }
     }
 
-    SheetHost(visible = menuFor != null, onDismiss = { menuFor = null }) {
+    SheetHost(visible = menuFor != null, onDismiss = { menuFor = null }, menu = true) {
         val e = menuFor
         if (e != null) Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(e.title, style = YumeType.sectionTitle, color = c.ink, maxLines = 2, modifier = Modifier.padding(bottom = 8.dp))
+            Text(e.title, style = menuTitle, color = c.ink, maxLines = 2, modifier = Modifier.padding(menuTitlePadding))
             Shelf.entries.forEach { s ->
-                SheetRow(if (e.shelf == s) YumeIcons.Check else YumeIcons.Bookmark, s.label, selected = e.shelf == s) { library.setShelf(e.animeId, s); menuFor = null }
+                MenuRow(if (e.shelf == s) YumeIcons.Check else YumeIcons.Bookmark, s.label, selected = e.shelf == s) { library.setShelf(e.animeId, s); menuFor = null }
             }
-            doc.lists.forEach { name -> SheetRow(if (name in e.lists) YumeIcons.Check else YumeIcons.Sort, name, selected = name in e.lists) { library.toggleList(e.animeId, name) } }
-            SheetRow(YumeIcons.Trash, "Remove from library", destructive = true) { library.remove(e.animeId); menuFor = null }
+            doc.lists.forEach { name -> MenuRow(if (name in e.lists) YumeIcons.Check else YumeIcons.Sort, name, selected = name in e.lists) { library.toggleList(e.animeId, name) } }
+            MenuRow(YumeIcons.Trash, "Remove from library", destructive = true) { library.remove(e.animeId); menuFor = null }
         }
     }
     if (newList) NewListDialog(onCreate = { library.createList(it); newList = false }, onDismiss = { newList = false })
-}
-
-@Composable
-private fun SheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, selected: Boolean = false, destructive: Boolean = false, onClick: () -> Unit) {
-    val c = Yume.colors
-    val tint = if (destructive) c.statusCancelled else if (selected) c.accent else c.ink
-    Row(
-        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(if (selected) c.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
-        Text(label, style = YumeType.button, color = tint)
-    }
 }
 
 @Composable

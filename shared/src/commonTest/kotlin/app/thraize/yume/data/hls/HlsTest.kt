@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -36,6 +37,21 @@ class HlsTest {
         assertEquals(1080, pickVariant(p.variants).height)
         assertEquals(720, pickVariant(p.variants, maxHeight = 800).height)
         assertEquals(720, pickVariant(p.variants, maxHeight = 480).height, "all too tall: the smallest one")
+    }
+
+    @Test
+    fun aMasterOfOneQualityReadsBackWithOrWithoutItsOwnAudio() {
+        val variant = HlsVariant("https://cdn.example/1080.m3u8?t=1", 1080, 2_000_000, "a")
+        val audio = AudioRendition("a", "Japanese", "ja-JP", true, "https://cdn.example/ja.m3u8")
+        val with = assertIs<ParsedPlaylist.Master>(parsePlaylist(localMaster(audio, variant, variant.url, audio.url), "https://x"))
+        assertEquals(variant.url, with.variants.single().url)
+        assertEquals(1080, with.variants.single().height)
+        assertEquals(audio.url, with.audio.single().url)
+        assertEquals(with.audio.single().groupId, with.variants.single().audioGroup)
+        val without = assertIs<ParsedPlaylist.Master>(parsePlaylist(localMaster(null, variant, variant.url, null), "https://x"))
+        assertEquals(variant.url, without.variants.single().url)
+        assertNull(without.variants.single().audioGroup)
+        assertTrue(without.audio.isEmpty())
     }
 
     @Test

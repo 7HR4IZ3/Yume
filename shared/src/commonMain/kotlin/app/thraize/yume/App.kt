@@ -1,5 +1,21 @@
 package app.thraize.yume
 
+import org.koin.compose.viewmodel.koinViewModel
+import app.thraize.yume.feature.you.YouDesktop
+import app.thraize.yume.feature.explore.ExploreViewModel
+import app.thraize.yume.core.ui.components.YumeSidebar
+import app.thraize.yume.core.ui.components.DesktopToolbar
+import app.thraize.yume.core.ui.TipLayer
+import app.thraize.yume.core.ui.TipController
+import app.thraize.yume.core.ui.ShellCommands
+import app.thraize.yume.core.ui.ShellCommand
+import app.thraize.yume.core.ui.LocalWindowControls
+import app.thraize.yume.core.ui.LocalTips
+import app.thraize.yume.core.ui.LocalDesktop
+import app.thraize.yume.core.ui.DESKTOP_MIN_WIDTH
+import app.thraize.yume.core.nav.PageStack
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.layout.Column
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -116,7 +132,9 @@ fun App() {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             CompositionLocalProvider(
                 LocalLandscape provides (maxWidth > maxHeight),
-                LocalWide provides (minOf(maxWidth, maxHeight) >= 600.dp),
+                LocalDesktop provides (LocalWindowControls.current != null && maxWidth >= DESKTOP_MIN_WIDTH),
+                // A desktop window too narrow for its own layout is a phone, never a tablet.
+                LocalWide provides (LocalWindowControls.current == null && minOf(maxWidth, maxHeight) >= 600.dp),
             ) {
                 YumeRoot()
             }
@@ -132,6 +150,7 @@ private fun YumeRoot() {
     val nav = remember { Navigator() }
     val homeListState = rememberLazyListState()
     val wide = LocalWide.current
+    val desktop = LocalDesktop.current
     val dockController = remember { DockController() }
     val scope = rememberCoroutineScope()
     val continueWatching: ContinueWatching = koinInject()
@@ -183,10 +202,42 @@ private fun YumeRoot() {
                     Tab.Explore -> ExploreScreen(focusSearch = focusSearch, onOpenAnime = { nav.push(Route.Detail(it)) })
                     Tab.Library -> LibraryScreen(onOpenAnime = { nav.push(Route.Detail(it)) }, onExplore = { tabIndex = Tab.Explore.ordinal })
                     Tab.Offline -> OfflineScreen(onPlay = { playerSession.open(it) }, onOpenAnime = { nav.push(Route.Detail(it)) })
-                    Tab.You -> YouScreen(onOpenSettings = { nav.push(Route.Settings(it)) }, onOpenStats = { nav.push(Route.Stats) })
+                    Tab.You -> if (desktop) YouDesktop(onOpenStats = { nav.push(Route.Stats) }) else YouScreen(onOpenSettings = { nav.push(Route.Settings(it)) }, onOpenStats = { nav.push(Route.Stats) })
                 }
             }
         }
+    }
+
+    val routeContent: @Composable (Route) -> Unit = { route ->
+        when (route) {
+            is Route.Detail -> DetailScreen(
+                animeId = route.animeId,
+                onBack = { nav.pop() },
+                onPlay = { playerSession.open(it) },
+                onOpenAnime = { nav.push(Route.Detail(it)) },
+                onOpenGenre = { nav.push(Route.Browse(BrowseSpec.Genre(it))) },
+            )
+            is Route.Browse -> PushedScreen { BrowseScreen(spec = route.spec, onBack = { nav.pop() }, onOpenAnime = { nav.push(Route.Detail(it)) }) }
+            is Route.Stats -> PushedScreen { StatsScreen(onBack = { nav.pop() }) }
+            is Route.Settings -> PushedScreen { SettingsScreen(page = route.page, onBack = { nav.pop() }) }
+        }
+    }
+
+    // Keys that go somewhere, in a window of any width. The page that is showing listens for Refresh itself.
+    LaunchedEffect(desktop) {
+        fun open(to: Tab, search: Boolean) { playerSession.minimize(); nav.stack.clear(); focusSearch = search; tabIndex = to.ordinal }
+        ShellCommands.flow.collect { command ->
+            when (command) {
+                is ShellCommand.OpenTab -> Tab.entries.getOrNull(command.index)?.let { open(it, search = false) }
+                ShellCommand.Search -> if (!desktop) open(Tab.Explore, search = true) // the desktop layout has a field of its own
+                ShellCommand.Refresh -> Unit
+            }
+        }
+    }
+
+    if (desktop) {
+        DesktopShell(tab, { nav.stack.clear(); focusSearch = false; tabIndex = it.ordinal }, badges, nav, tabContent, routeContent)
+        return
     }
 
     // Screens stack over the tabs, iOS style: they slide in from the right, and a swipe from the left edge takes you back.
@@ -222,20 +273,8 @@ private fun YumeRoot() {
                         if (!wide) BottomDock(tab, { focusSearch = false; tabIndex = it.ordinal }, badges, dockController.hidden)
                     }
                 },
-            ) { route ->
-                when (route) {
-                    is Route.Detail -> DetailScreen(
-                        animeId = route.animeId,
-                        onBack = { nav.pop() },
-                        onPlay = { playerSession.open(it) },
-                        onOpenAnime = { nav.push(Route.Detail(it)) },
-                        onOpenGenre = { nav.push(Route.Browse(BrowseSpec.Genre(it))) },
-                    )
-                    is Route.Browse -> PushedScreen { BrowseScreen(spec = route.spec, onBack = { nav.pop() }, onOpenAnime = { nav.push(Route.Detail(it)) }) }
-                    is Route.Stats -> PushedScreen { StatsScreen(onBack = { nav.pop() }) }
-                    is Route.Settings -> PushedScreen { SettingsScreen(page = route.page, onBack = { nav.pop() }) }
-                }
-            }
+                screen = routeContent,
+            )
 
             // The mini player rides above the dock whenever the player is shrunk, on every screen but the player itself.
             // A show's page keeps the dock, so you can jump to any tab from it. Tapping a tab leaves the show.
@@ -247,6 +286,53 @@ private fun YumeRoot() {
 
             // The one player: a bar above the dock when minimized, the whole screen when open, morphing in between.
             PlayerHost(miniBottom = if (wide) 16.dp else 92.dp, hideMini = dockController.hidden)
+        }
+    }
+}
+
+/**
+ * The desktop's frame: the sidebar down the left, a toolbar with the search over the page, and pages that open beside the
+ * sidebar instead of covering it. The player still covers everything, and folds into a card at the bottom right.
+ */
+@Composable
+private fun DesktopShell(
+    tab: Tab, onTab: (Tab) -> Unit, badges: Set<Tab>, nav: Navigator,
+    tabContent: @Composable (Modifier) -> Unit, routeContent: @Composable (Route) -> Unit,
+) {
+    val session: PlayerSession = koinInject()
+    val tips = remember { TipController() }
+    val searchFocus = remember { FocusRequester() }
+    var draft by remember { mutableStateOf("") }
+    // Explore's search belongs to Explore, which only loads once it is first opened: until then the toolbar keeps the text.
+    var exploring by remember { mutableStateOf(false) }
+    if (tab == Tab.Explore) exploring = true
+    val explore: ExploreViewModel? = if (exploring) koinViewModel() else null
+    val query = remember(explore) {
+        if (draft.isNotEmpty()) explore?.setQuery(draft)
+        explore?.state
+    }?.collectAsState()?.value?.query ?: draft
+
+    LaunchedEffect(Unit) {
+        ShellCommands.flow.collect { if (it == ShellCommand.Search) { session.minimize(); searchFocus.requestFocus() } }
+    }
+
+    CompositionLocalProvider(LocalTips provides tips) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Yume.colors.canvas)) {
+            val compact = maxWidth < 1080.dp
+            Row(Modifier.fillMaxSize()) {
+                YumeSidebar(tab, onTab, compact, badges = badges)
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    DesktopToolbar(
+                        canGoBack = nav.stack.isNotEmpty(), onBack = { nav.pop() },
+                        query = if (tab == Tab.Explore) query else "", // elsewhere it would look like it filters that page
+                        onQuery = { text -> draft = text; explore?.setQuery(text); if (text.isNotEmpty()) onTab(Tab.Explore) },
+                        onSearch = { onTab(Tab.Explore) }, focus = searchFocus,
+                    )
+                    PageStack(nav, Modifier.weight(1f).fillMaxWidth(), base = { tabContent(Modifier.fillMaxSize()) }, screen = routeContent)
+                }
+            }
+            PlayerHost(miniBottom = 18.dp, hideMini = false)
+            TipLayer(tips)
         }
     }
 }

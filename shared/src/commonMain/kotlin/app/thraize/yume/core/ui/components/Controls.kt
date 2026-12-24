@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.thraize.yume.core.ui.theme.Yume
+import app.thraize.yume.core.ui.tip
 
 /** Soft round icon button with a gentle shadow. */
 @Composable
@@ -54,6 +55,7 @@ fun RoundIconButton(
     Box(
         modifier
             .size(44.dp)
+            .tip(contentDescription)
             .shadow(6.dp, CircleShape, ambientColor = Color.Transparent, spotColor = Yume.colors.ink.copy(alpha = 0.14f))
             .clip(CircleShape)
             .background(container)

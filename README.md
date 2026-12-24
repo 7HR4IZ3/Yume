@@ -5,14 +5,14 @@
 <h1 align="center">Yume</h1>
 
 <p align="center">
-  An anime app for Android and iOS, written once in Kotlin Multiplatform and Compose Multiplatform.
+  An anime app for Android, iOS, Windows and Linux, written once in Kotlin Multiplatform and Compose Multiplatform.
 </p>
 
 <p align="center">
   <a href="https://github.com/7HR4IZ3/Yume/actions/workflows/ci.yml"><img src="https://github.com/7HR4IZ3/Yume/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/Kotlin-2.2-7F52FF.svg?logo=kotlin&logoColor=white" alt="Kotlin 2.2">
-  <img src="https://img.shields.io/badge/platforms-Android%20%7C%20iOS-lightgrey.svg" alt="Android and iOS">
+  <img src="https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg" alt="Android, iOS, Windows and Linux">
 </p>
 
 ---
@@ -28,12 +28,13 @@ Yume gets its catalogue (titles, seasons, schedules, characters, recommendations
 - Detail pages with episodes, characters, relations and recommendations
 
 **Watch**
-- An HLS player built on ExoPlayer (Android) and AVPlayer (iOS)
+- An HLS player built on ExoPlayer (Android), AVPlayer (iOS) and libmpv (Windows and Linux)
 - Sub and dub, with quality and audio-track selection
 - Skip intro and skip outro buttons, plus optional auto-skip and auto-play of the next episode
 - Picture-in-picture:
   - Android: skip, play/pause and next-episode buttons in the popup.
   - iOS: subtitles in the popup, auto-skip, and a skip button that jumps past intros.
+  - Windows and Linux: a small player window that stays above the others.
 - Subtitles:
   - Styling and timing offset.
   - A second language shown at the same time.
@@ -42,6 +43,11 @@ Yume gets its catalogue (titles, seasons, schedules, characters, recommendations
 - A mini player that keeps the episode going while you browse, a sleep timer, and a watch-later queue
 - Resumes where you left off on every episode
 - Remembers playback speed, and the subtitle delay for each show
+
+**On the desktop**
+- A layout of its own: a sidebar, a search field that is always at hand, and pages that use the width of the window. A narrow window gets the phone layout.
+- Made for a mouse: right-click menus on covers and episodes, arrows on rows, hover hints, the wheel for volume in the player
+- Keyboard control and full screen ([shortcuts](#keyboard-shortcuts))
 
 **Offline**
 - Download whole episodes for offline viewing, with live progress and pause/resume
@@ -60,11 +66,11 @@ Yume gets its catalogue (titles, seasons, schedules, characters, recommendations
 | --- | --- |
 | Language | Kotlin 2.2 (Multiplatform), Swift for the iOS shell |
 | UI | Compose Multiplatform 1.9, Material 3 |
-| Networking | Ktor 3 (OkHttp on Android, Darwin on iOS), kotlinx.serialization |
+| Networking | Ktor 3 (OkHttp on Android and desktop, Darwin on iOS), kotlinx.serialization |
 | Images | Coil 3 |
 | DI | Koin 4 |
 | Storage | Okio, JSON document store |
-| Playback | AndroidX Media3 / ExoPlayer, AVFoundation |
+| Playback | AndroidX Media3 / ExoPlayer, AVFoundation, libmpv through JNA |
 | Local server | Ktor CIO (serves saved episodes and subtitle tracks to the player) |
 | iOS project | [XcodeGen](https://github.com/yonaskolb/XcodeGen) |
 
@@ -77,8 +83,10 @@ Yume gets its catalogue (titles, seasons, schedules, characters, recommendations
 │       ├── commonMain/   UI (feature/*), data, domain, DI, player logic
 │       ├── androidMain/  Android players, storage and platform services
 │       ├── iosMain/      AVPlayer bridge, background downloads, widget sync
+│       ├── desktopMain/  libmpv player, storage and platform services for Windows and Linux
 │       └── commonTest/   Unit tests (androidUnitTest holds JVM-only ones)
 ├── androidApp/           Android entry point: activity, PiP actions, widget
+├── desktopApp/           Windows and Linux entry point: window, shortcuts, installers
 ├── iosApp/               iOS shell: SwiftUI host, WidgetKit extension, project.yml
 ├── assets/               App icon source
 ├── docs/                 Architecture notes
@@ -123,10 +131,55 @@ xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
 
 > **Free Apple developer accounts:** these can't register App Groups, so the app and widget share data through a keychain access group instead. A free profile also allows only three sideloaded apps per device.
 
+### Windows and Linux
+
+```sh
+./gradlew :desktopApp:run                    # run from source
+```
+
+On Linux, install libmpv first: `libmpv2` (Debian, Ubuntu), `mpv-libs` (Fedora) or `mpv` (Arch). On Windows the build downloads it.
+
+An installer can only be built on the system it is for:
+
+```sh
+./gradlew :desktopApp:packageDeb :desktopApp:packageRpm      # on Linux; needs dpkg, fakeroot and rpm-build
+./gradlew :desktopApp:packageMsi :desktopApp:packageExe      # on Windows
+```
+
+They end up in `desktopApp/build/compose/binaries/main/`. The Desktop workflow builds all of them on every push to `main` and keeps them as artifacts.
+
+> **Packages for other people:** build them with [Temurin](https://adoptium.net) 21 (point `JAVA_HOME` at it). The Java that Linux distributions ship uses that distribution's own image and font libraries, so a package made with it may not start anywhere else. Run `./gradlew :desktopApp:clean` after switching, or the old Java is packed again.
+
+To check a finished build, run it with `--self-test`: it opens the window, plays a short clip that is packed with the app, and exits with 0 if that worked.
+
+#### Keyboard shortcuts
+
+| Key | Anywhere |
+| --- | --- |
+| Ctrl K or Ctrl F | Search |
+| Ctrl 1 to Ctrl 6 | Go to a section of the sidebar |
+| F5 or Ctrl R | Refresh the page |
+| Esc or Alt ← | Back |
+| F11 | Full screen |
+| Ctrl Q | Quit |
+
+| Key | While an episode is open |
+| --- | --- |
+| Space or K | Play or pause |
+| ← → or J L | Back and forward |
+| ↑ ↓ | Volume |
+| M | Mute |
+| N | Next episode |
+| S | Skip the intro or outro |
+| C | Subtitles |
+| F | Full screen |
+| Esc | Leave the small window or full screen, then go back |
+
 ## Testing
 
 ```sh
 ./gradlew :shared:testDebugUnitTest          # JVM tests (the ones CI runs)
+./gradlew :shared:desktopTest                # the same tests for the desktop build (no Android SDK packages needed)
 ./gradlew :shared:iosSimulatorArm64Test      # the same tests on Kotlin/Native (needs an iOS simulator runtime)
 ```
 

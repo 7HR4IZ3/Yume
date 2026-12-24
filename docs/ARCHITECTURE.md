@@ -1,6 +1,6 @@
 # Architecture
 
-Yume is one Kotlin Multiplatform module (`shared`) with two small native shells (`androidApp`, `iosApp`). The UI, state, networking, storage, downloads and most of the player are common code. Platform code covers only what the OS owns: the video surface, picture-in-picture, background execution, notifications and widgets.
+Yume is one Kotlin Multiplatform module (`shared`) with three small shells (`androidApp`, `iosApp`, `desktopApp`). The UI, state, networking, storage, downloads and most of the player are common code. Platform code covers only what the OS owns: the video surface, picture-in-picture, background execution, notifications and widgets.
 
 ```
 ┌──────────────────────────── shared/commonMain ────────────────────────────┐
@@ -27,6 +27,17 @@ Yume is one Kotlin Multiplatform module (`shared`) with two small native shells 
    └────────────────────────┘                  └─────────────────────────┘
 ```
 
+Windows and Linux follow the same pattern: `desktopMain` holds the libmpv controller and the platform services, and `desktopApp` holds the window, the keyboard shortcuts and the installers.
+
+### Desktop layout
+
+The pages are the same composables everywhere; two composition locals decide what they look like:
+
+- `LocalWindowControls` is set whenever the app runs in a window, so there is a mouse and a keyboard. Hover hints (`Modifier.tip`), right-click menus (`Modifier.rightClick`), scroll bars and row arrows depend on it. It is null on phones, where none of these exist.
+- `LocalDesktop` is true when that window is at least 760 dp wide. `App` then shows `DesktopShell` (sidebar, toolbar, pages) in place of the phone's tab bar. A narrower window gets the phone layout.
+
+`SheetHost` shows the same content as a sheet on a phone, and as a menu at the pointer or a dialog on a desktop. Keys that no text field or player wants go from `desktopApp`'s `Shortcuts.kt` through `ShellCommands` to the shell or the page that is showing.
+
 ## Catalogue
 
 `AnimeRepository` is the only thing screens ask for catalogue data. It calls the AniList GraphQL API (`data/remote`) and:
@@ -48,7 +59,7 @@ Yume is one Kotlin Multiplatform module (`shared`) with two small native shells 
    - skip handling,
    - the up-next countdown and the sleep timer.
 
-   It drives a platform `PlayerController`: ExoPlayer on Android, AVPlayer on iOS.
+   It drives a platform `PlayerController`: ExoPlayer on Android, AVPlayer on iOS, libmpv on Windows and Linux.
 
 ### Subtitles
 
@@ -60,6 +71,13 @@ Subtitles are drawn by Compose over the video while the app is on screen. The sy
 
 - **Android:** `MainActivity` turns `PlayerSession.popup` into `RemoteAction`s (skip intro/outro or rewind, play/pause, next or fast-forward), delivered through a non-exported broadcast receiver.
 - **iOS:** the popup's buttons are fixed by the system. Yume skips an intro automatically when the popup reaches one. If the user taps the popup's skip-forward button inside an intro or outro, the jump is extended to the end of that range. Next-track and skip commands are also exposed through `MPRemoteCommandCenter`.
+- **Windows and Linux:** there is no system popup. `DesktopWindow` shrinks the app's one window to a small player that stays on top, and puts the old size and place back afterwards.
+
+### Desktop player
+
+`MpvPlayerController` calls libmpv through JNA. mpv draws each frame into memory and Compose draws that as an image, so the shared controls and subtitles sit on top as they do on the phones. The Windows installer packs mpv's own LGPL build, pinned by checksum in `desktopApp/build.gradle.kts`. The Linux packages depend on the distribution's libmpv.
+
+FFmpeg, inside mpv, reads the start of every quality and every language of a stream before it shows anything, which takes about twenty seconds when there are twenty dubs. The controller therefore reads the master playlist itself and gives mpv one with only the chosen quality and language (`ChosenStream`). Picking another opens the stream again at the same moment.
 
 ## Downloads
 
@@ -67,14 +85,15 @@ Subtitles are drawn by Compose over the video while the app is on screen. The sy
 
 - Segments are fetched through a `SegmentFetcher`.
   - **Android:** Ktor with a concurrency limit. Each segment is written to a `.part` file and then moved into place. `DownloadService` holds a foreground notification, so the process stays alive after the app is closed.
+  - **Windows and Linux:** the same Ktor path as Android, while the app is open.
   - **iOS:** `IosBackgroundFetcher`, which uses a background `NSURLSession`. Each task records its target path in its description, so a file that finishes while the app isn't running still ends up in the right place. The app delegate forwards `handleEventsForBackgroundURLSession`.
 - Downloads resume where they stopped. Files already on disk count as done, and partly processed `.raw` segments are finished on the next run.
 - `StorageGuard` keeps saved episodes under the storage cap and can delete watched ones. Downloads honour the Wi-Fi-only setting through the platform network monitor.
-- Saved episodes play through `LocalMediaServer`, a Ktor CIO server bound to `127.0.0.1` on a random port. AVPlayer won't open `file://` playlists, and a loopback server also lets both players use the same code path.
+- Saved episodes play through `LocalMediaServer`, a Ktor CIO server bound to `127.0.0.1` on a random port. AVPlayer won't open `file://` playlists, and a loopback server also lets both phone players use the same code path. On desktop, mpv opens the files directly.
 
 ## State and storage
 
-Persistent state (settings, library, progress, history, downloads) lives in `DocStore<T>`: a `StateFlow` backed by a JSON file. All writes go through one writer coroutine that always saves the newest value and merges bursts of changes, so an older write can never land after a newer one. `BackupManager` exports and restores these stores as a single JSON file.
+Persistent state (settings, library, progress, history, downloads) lives in `DocStore<T>`: a `StateFlow` backed by a JSON file. All writes go through one writer coroutine that always saves the newest value and merges bursts of changes, so an older write can never land after a newer one. A write that fails is tried again until it works. `BackupManager` exports and restores these stores as a single JSON file.
 
 ## Widgets
 
@@ -83,4 +102,4 @@ Persistent state (settings, library, progress, history, downloads) lives in `Doc
 
 ## Dependency injection
 
-`di/Koin.kt` holds the common module. `AndroidModule` and `IosModule` provide the platform pieces: `PlayerController` factories, the file system, network monitor, notifications, the `SegmentFetcher`, and so on. On iOS, `YumeIos.start()` starts Koin and the background services exactly once, from the app delegate, before any UI exists. This lets a background launch for a download finish without the UI.
+`di/Koin.kt` holds the common module. `AndroidModule`, `IosModule` and `DesktopModule` provide the platform pieces: `PlayerController` factories, the file system, network monitor, notifications, the `SegmentFetcher`, and so on. On iOS, `YumeIos.start()` starts Koin and the background services exactly once, from the app delegate, before any UI exists. This lets a background launch for a download finish without the UI.

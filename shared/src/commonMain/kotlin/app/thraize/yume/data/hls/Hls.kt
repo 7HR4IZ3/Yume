@@ -172,17 +172,20 @@ fun pickAudio(audio: List<AudioRendition>, variant: HlsVariant, dub: Boolean, la
 /** Two-letter form of a language code (`jpn` and `ja-JP` both become `ja`), so the player's code matches a playlist's. */
 fun normalizeLanguage(code: String?): String? {
     val c = code?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
-    val map = mapOf("jpn" to "ja", "eng" to "en", "spa" to "es", "fre" to "fr", "fra" to "fr", "ger" to "de", "deu" to "de", "por" to "pt", "ita" to "it", "rus" to "ru", "kor" to "ko", "chi" to "zh", "zho" to "zh", "ara" to "ar")
+    val map = mapOf("jpn" to "ja", "eng" to "en", "spa" to "es", "fre" to "fr", "fra" to "fr", "ger" to "de", "deu" to "de", "por" to "pt", "ita" to "it", "rus" to "ru", "kor" to "ko", "chi" to "zh", "zho" to "zh", "fil" to "tl", "ara" to "ar")
     return map[c.substringBefore('-').substringBefore('_')] ?: c.substringBefore('-').substringBefore('_').take(2)
 }
 
-/** The master playlist saved with a download: one local video playlist and its one local audio playlist. */
-fun localMaster(audio: AudioRendition, variant: HlsVariant, videoName: String, audioName: String): String = buildString {
+/**
+ * A master playlist with one quality and one audio track: what is saved with a download (names of local playlists), and what
+ * the desktop player is given (web addresses). Without [audio] the sound is part of the video playlist.
+ */
+fun localMaster(audio: AudioRendition?, variant: HlsVariant, videoName: String, audioName: String?): String = buildString {
     appendLine("#EXTM3U")
     appendLine("#EXT-X-VERSION:4")
-    val lang = audio.language?.let { ",LANGUAGE=\"$it\"" }.orEmpty()
-    appendLine("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"${audio.name.replace('"', ' ')}\"$lang,DEFAULT=YES,AUTOSELECT=YES,URI=\"$audioName\"")
+    val lang = audio?.language?.let { ",LANGUAGE=\"$it\"" }.orEmpty()
+    if (audio != null) appendLine("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"${audio.name.replace('"', ' ')}\"$lang,DEFAULT=YES,AUTOSELECT=YES,URI=\"$audioName\"")
     val res = variant.height?.let { ",RESOLUTION=${(it * 16) / 9}x$it" }.orEmpty()
-    appendLine("#EXT-X-STREAM-INF:BANDWIDTH=${maxOf(variant.bandwidth, 1L)}$res,AUDIO=\"audio\"")
+    appendLine("#EXT-X-STREAM-INF:BANDWIDTH=${maxOf(variant.bandwidth, 1L)}$res${if (audio != null) ",AUDIO=\"audio\"" else ""}")
     appendLine(videoName)
 }

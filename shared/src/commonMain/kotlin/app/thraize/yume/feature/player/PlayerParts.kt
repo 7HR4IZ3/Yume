@@ -1,5 +1,13 @@
 package app.thraize.yume.feature.player
 
+import app.thraize.yume.core.ui.tip
+import app.thraize.yume.core.ui.LocalWindowControls
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -86,7 +94,7 @@ internal object Glass {
 @Composable
 internal fun GlassButton(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Int = 44, active: Boolean = false) {
     Box(
-        modifier.size(size.dp).clip(CircleShape).background(Glass.fill).border(1.dp, Glass.edge, CircleShape)
+        modifier.size(size.dp).tip(description).clip(CircleShape).background(Glass.fill).border(1.dp, Glass.edge, CircleShape)
             .clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, description, tint = if (active) Yume.colors.accent else Glass.text, modifier = Modifier.size((size * 0.5f).dp)) }
@@ -97,7 +105,7 @@ internal fun GlassButton(icon: ImageVector, description: String, onClick: () -> 
 internal fun GlassPill(label: String?, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, description: String = label.orEmpty(), accent: Boolean = false) {
     val c = Yume.colors
     Row(
-        modifier.clip(CircleShape).background(if (accent) c.accent else Glass.fill).border(1.dp, if (accent) Color.Transparent else Glass.edge, CircleShape)
+        modifier.tip(if (label == null) description else "").clip(CircleShape).background(if (accent) c.accent else Glass.fill).border(1.dp, if (accent) Color.Transparent else Glass.edge, CircleShape)
             .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
             .padding(horizontal = if (label == null) 11.dp else 15.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -131,17 +139,31 @@ internal fun DownloadButton(item: DownloadItem?, progress: Float, onSave: () -> 
 
 /** The progress line: what is buffered under what is played, with a thumb that grows under the finger. */
 @Composable
-internal fun SeekBar(fraction: Float, buffered: Float, onScrub: (Float) -> Unit, onCommit: (Float) -> Unit, chapters: List<Pair<Float, Float>> = emptyList()) {
+internal fun SeekBar(
+    fraction: Float, buffered: Float, onScrub: (Float) -> Unit, onCommit: (Float) -> Unit, chapters: List<Pair<Float, Float>> = emptyList(),
+    /** What to write over the line where the mouse points. */
+    timeAt: ((Float) -> String)? = null,
+) {
     val c = Yume.colors
     var width by remember { mutableFloatStateOf(1f) }
     var dragging by remember { mutableStateOf(false) }
     // The drag handlers live across recompositions, so what the finger last said is kept here, not read from the parameter.
     var latest by remember { mutableFloatStateOf(fraction) }
-    val thick by animateFloatAsState(if (dragging) 8f else 4f, tween(120))
-    val thumb by animateFloatAsState(if (dragging) 22f else 14f, tween(120))
+    // Where the mouse is along the line, in px, while it is over it.
+    var pointed by remember { mutableStateOf<Float?>(null) }
+    val thick by animateFloatAsState(if (dragging) 8f else if (pointed != null) 6f else 4f, tween(120))
+    val thumb by animateFloatAsState(if (dragging) 22f else if (pointed != null) 17f else 14f, tween(120))
     Box(
         Modifier.fillMaxWidth().height(40.dp)
             .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+            .then(if (timeAt == null) Modifier else Modifier.pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        pointed = if (event.type == PointerEventType.Exit) null else event.changes.firstOrNull()?.position?.x?.coerceIn(0f, width)
+                    }
+                }
+            })
             .pointerInput(Unit) { detectTapGestures { at -> onCommit((at.x / width).coerceIn(0f, 1f)) } }
             .pointerInput(Unit) {
                 detectDragGestures(
@@ -162,6 +184,15 @@ internal fun SeekBar(fraction: Float, buffered: Float, onScrub: (Float) -> Unit,
         Box(Modifier.fillMaxWidth(fraction.coerceAtLeast(0.0001f)), contentAlignment = Alignment.CenterEnd) {
             Box(Modifier.size(thumb.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(Color.White))
         }
+        val at = pointed
+        if (at != null && timeAt != null) Text(
+            timeAt((at / width).coerceIn(0f, 1f)), style = YumeType.chip, color = Color.White,
+            modifier = Modifier.layout { measurable, constraints ->
+                val label = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                // Takes no room of its own: it floats over the line, centred on the mouse.
+                layout(0, 0) { label.place((at - label.width / 2f).roundToInt().coerceIn(0, (width.roundToInt() - label.width).coerceAtLeast(0)), -label.height - 16.dp.roundToPx()) }
+            }.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }
 
@@ -184,6 +215,7 @@ internal fun PlayerSheet(visible: Boolean, onDismiss: () -> Unit, title: String,
                 exit = (if (landscape) slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } else slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it }) + fadeOut(tween(200)),
             ) {
                 var drag by remember { mutableFloatStateOf(0f) }
+                val mouse = LocalWindowControls.current != null // no handle to grab, then
                 val shape = if (landscape) RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
                 Column(
                     (if (landscape) Modifier.width(400.dp).fillMaxHeight() else Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.88f))
@@ -200,7 +232,7 @@ internal fun PlayerSheet(visible: Boolean, onDismiss: () -> Unit, title: String,
                             }
                         },
                         contentAlignment = Alignment.Center,
-                    ) { Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f))) }
+                    ) { if (!mouse) Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f))) }
                     Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (onBack != null) GlassButton(YumeIcons.ChevronLeft, "Back", onBack, size = 36, modifier = Modifier.padding(end = 10.dp))
                         Text(title, style = YumeType.sectionTitle, color = Glass.text, modifier = Modifier.weight(1f))
@@ -292,6 +324,41 @@ private fun StepButton(label: String, description: String, onClick: () -> Unit) 
         Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Text(label, style = YumeType.sectionTitle, color = Glass.text) }
+}
+
+/** The desktop's volume: a speaker that mutes, and a line to drag. */
+@Composable
+internal fun VolumeControl(value: Float, onChange: (Float) -> Unit, onMute: () -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    var width by remember { mutableFloatStateOf(1f) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        PlayerIcon(if (value > 0f) YumeIcons.Volume else YumeIcons.VolumeOff, if (value > 0f) "Mute (M)" else "Unmute (M)", onClick = onMute)
+        Box(
+            Modifier.width(92.dp).height(32.dp).onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        change((down.position.x / width).coerceIn(0f, 1f))
+                        drag(down.id) { it.consume(); change((it.position.x / width).coerceIn(0f, 1f)) }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)))
+            Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).height(4.dp).clip(CircleShape).background(Color.White))
+            Box(Modifier.fillMaxWidth(value.coerceIn(0.0001f, 1f)), contentAlignment = Alignment.CenterEnd) { Box(Modifier.size(12.dp).clip(CircleShape).background(Color.White)) }
+        }
+    }
+}
+
+/** A plain icon in the desktop's control bar: no glass around it, only a light under the mouse. */
+@Composable
+internal fun PlayerIcon(icon: ImageVector, description: String, modifier: Modifier = Modifier, size: Int = 22, active: Boolean = false, onClick: () -> Unit) {
+    Box(
+        modifier.size(42.dp).tip(description).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, description, tint = if (active) Yume.colors.accent else Color.White, modifier = Modifier.size(size.dp)) }
 }
 
 /** Brightness or volume while a finger changes it: a slim vertical gauge on its side of the screen. */

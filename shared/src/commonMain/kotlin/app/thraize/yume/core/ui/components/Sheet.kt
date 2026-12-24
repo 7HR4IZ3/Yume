@@ -40,6 +40,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.thraize.yume.core.ui.theme.Yume
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import app.thraize.yume.core.ui.LocalWindowControls
 import kotlin.math.roundToInt
 
 /**
@@ -117,16 +128,25 @@ fun YumeSheet(
 /**
  * A sheet with its dim scrim, sliding up from the bottom while [visible]. It also asks the shell to tuck the dock away
  * (the sheet's footer sits exactly where the dock floats). Place it as the last child of a full-screen Box.
+ *
+ * In a desktop window it is a panel in the middle instead, or a menu at the mouse (see [menu]). Esc closes either.
  */
 @Composable
 fun SheetHost(
     visible: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A short list of actions: on a desktop it opens as a menu where the mouse was pressed. */
+    menu: Boolean = false,
     header: (@Composable ColumnScope.() -> Unit)? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalWindowControls.current != null) {
+        if (visible && menu) PointerMenu(onDismiss) { header?.invoke(this); content(); footer?.invoke(this) }
+        else if (visible) DesktopPanel(onDismiss, header, footer, content)
+        return
+    }
     HideDockWhile(visible)
     Box(modifier.fillMaxSize()) {
         AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) {
@@ -147,3 +167,52 @@ fun SheetHost(
         }
     }
 }
+
+/** A menu with its corner where the mouse was last pressed, moved just enough to stay inside the window. */
+@Composable
+fun PointerMenu(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val c = Yume.colors
+    val window = LocalWindowControls.current
+    val place = remember {
+        val at = window?.lastPress
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                fun fit(wanted: Int, size: Int, room: Int) = wanted.coerceIn(EDGE, (room - size - EDGE).coerceAtLeast(EDGE))
+                return IntOffset(
+                    fit(at?.x?.roundToInt() ?: anchorBounds.left, popupContentSize.width, windowSize.width),
+                    fit(at?.y?.roundToInt() ?: anchorBounds.top, popupContentSize.height, windowSize.height),
+                )
+            }
+        }
+    }
+    val shape = RoundedCornerShape(16.dp)
+    Popup(popupPositionProvider = place, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+        Column(
+            Modifier.shadow(18.dp, shape).clip(shape).background(c.surface).border(1.dp, c.hairline, shape)
+                .widthIn(min = 220.dp, max = 300.dp).verticalScroll(rememberScrollState()).padding(6.dp),
+            content = content,
+        )
+    }
+}
+
+/** A sheet as a panel in the middle of the window. */
+@Composable
+private fun DesktopPanel(
+    onDismiss: () -> Unit,
+    header: (@Composable ColumnScope.() -> Unit)?,
+    footer: (@Composable ColumnScope.() -> Unit)?,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = Yume.colors
+    val shape = RoundedCornerShape(22.dp)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.padding(24.dp).widthIn(max = 600.dp).fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.hairline, shape).padding(22.dp)) {
+            header?.invoke(this)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
+            footer?.invoke(this)
+        }
+    }
+}
+
+/** How close to the window's edge a menu may come, in px. */
+private const val EDGE = 8

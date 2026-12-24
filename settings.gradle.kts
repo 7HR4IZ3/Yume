@@ -30,3 +30,4 @@ rootProject.name = "Yume"
 
 include(":shared")
 include(":androidApp")
+include(":desktopApp")

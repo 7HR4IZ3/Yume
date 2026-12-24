@@ -1,0 +1,80 @@
+name: Desktop
+
+# Installers can only be made on the system they are for, so each one gets its own runner.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so the packages also install on newer systems.
+          - { name: Linux, os: ubuntu-22.04 }
+          - { name: Windows, os: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install packaging tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fakeroot rpm libmpv1 xvfb
+
+      - name: Tests
+        run: ./gradlew :shared:desktopTest --stacktrace
+
+      - name: Build the installers (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm :desktopApp:createDistributable --stacktrace
+          mkdir -p dist
+          cp desktopApp/build/compose/binaries/main/deb/*.deb desktopApp/build/compose/binaries/main/rpm/*.rpm dist/
+          tar -C desktopApp/build/compose/binaries/main/app -czf dist/yume-linux-x64.tar.gz Yume
+
+      - name: Build the installers (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          ./gradlew :desktopApp:packageMsi :desktopApp:packageExe :desktopApp:createDistributable --stacktrace
+          mkdir -p dist
+          cp desktopApp/build/compose/binaries/main/msi/*.msi desktopApp/build/compose/binaries/main/exe/*.exe dist/
+          cd desktopApp/build/compose/binaries/main/app && 7z a -tzip "$GITHUB_WORKSPACE/dist/Yume-windows-x64.zip" Yume
+
+      # The packaged program itself, with its cut-down Java: opens the window and has libmpv decode a short clip.
+      - name: Check that the packaged app starts and plays (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a desktopApp/build/compose/binaries/main/app/Yume/bin/Yume --self-test
+
+      - name: Check that the packaged app starts and plays (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          # A windowed program has no console: the result comes back in its exit code and a file.
+          SELF_TEST_LOG="$RUNNER_TEMP/self-test.txt" desktopApp/build/compose/binaries/main/app/Yume/Yume.exe --self-test && code=0 || code=$?
+          cat "$RUNNER_TEMP/self-test.txt" || true
+          exit $code
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yume-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error

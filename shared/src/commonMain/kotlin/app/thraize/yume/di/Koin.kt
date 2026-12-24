@@ -9,6 +9,7 @@ import app.thraize.yume.core.network.createMiruroClient
 import app.thraize.yume.core.storage.AppDirs
 import app.thraize.yume.core.storage.AppScope
 import app.thraize.yume.core.storage.JsonStore
+import app.thraize.yume.core.storage.MediaUrlProvider
 import app.thraize.yume.core.util.nowMillis
 import app.thraize.yume.core.util.todayYearMonth
 import app.thraize.yume.data.AnimeRepository
@@ -99,7 +100,8 @@ val appModule = module {
         DownloadManager(
             doc = doc("downloads.json", DownloadsDoc.serializer(), DownloadsDoc()),
             http = get(DownloadHttp), fs = get(), dirs = get(), scope = get<AppScope>().scope, now = ::nowMillis,
-            mediaUrl = get<LocalMediaServer>(),
+            // A platform whose player opens files directly (desktop) provides its own.
+            mediaUrl = getOrNull<MediaUrlProvider>() ?: get<LocalMediaServer>(),
             wifiOnly = { get<SettingsStore>().value.wifiOnlyDownloads },
             isMetered = { get<NetworkMonitor>().isMetered() },
             fetcher = getOrNull(),

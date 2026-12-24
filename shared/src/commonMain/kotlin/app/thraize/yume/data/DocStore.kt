@@ -1,8 +1,10 @@
 package app.thraize.yume.data
 
 import app.thraize.yume.core.storage.JsonStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -24,7 +26,23 @@ class DocStore<T : Any>(private val store: JsonStore<T>, scope: CoroutineScope) 
 
     init {
         scope.launch {
-            for (signal in dirty) store.write(flow.value)
+            for (signal in dirty) save()
+        }
+    }
+
+    /** Keeps trying: a full disk, or a virus scanner holding the file open, must not end saving for the rest of the run. */
+    private suspend fun save() {
+        var wait = 50L
+        while (true) {
+            try {
+                store.write(flow.value)
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(5_000)
+            }
         }
     }
 

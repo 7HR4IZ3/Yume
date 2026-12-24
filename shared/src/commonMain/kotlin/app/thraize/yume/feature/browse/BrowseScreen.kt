@@ -1,5 +1,6 @@
 package app.thraize.yume.feature.browse
 
+import app.thraize.yume.core.ui.LocalDesktop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,7 +46,7 @@ fun BrowseScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            RoundIconButton(YumeIcons.ChevronLeft, "Back", onBack)
+            if (!LocalDesktop.current) RoundIconButton(YumeIcons.ChevronLeft, "Back", onBack)
             Text(spec.title, style = YumeType.screenTitle, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         PullToRefresh(refreshing = ui.loading && ui.items.isNotEmpty(), onRefresh = viewModel::refresh, modifier = Modifier.fillMaxSize()) {

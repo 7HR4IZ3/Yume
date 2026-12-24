@@ -103,6 +103,7 @@ object YumeIcons {
     val Airplay by lazy { icon("Airplay", "M7 17 H5.5 a2 2 0 0 1 -2 -2 V6.5 a2 2 0 0 1 2 -2 H18.5 a2 2 0 0 1 2 2 V15 a2 2 0 0 1 -2 2 H17", "M12 14.5 L17 20 H7 Z") }
     val ChevronUp by lazy { icon("ChevronUp", "M5 15 L12 8 L19 15") }
     val Volume by lazy { icon("Volume", "M4 9.5 H8 L13 5.5 V18.5 L8 14.5 H4 Z", "M16 9.2 C17.4 10.6 17.4 13.4 16 14.8", "M18.6 6.6 C21.2 9.4 21.2 14.6 18.6 17.4") }
+    val VolumeOff by lazy { icon("VolumeOff", "M4 9.5 H8 L13 5.5 V18.5 L8 14.5 H4 Z", "M16.5 9.5 L21.5 14.5", "M21.5 9.5 L16.5 14.5") }
     val Play by lazy {
         val p = "M8.5 5.5 L18.5 12 L8.5 18.5 Z"
         icon("Play", p, fills = listOf(p))
@@ -330,6 +331,8 @@ object YumeIcons {
             "M12.5 12 H18 V16 H12.5 Z",
         )
     }
+    val Fullscreen by lazy { icon("Fullscreen", "M4 9 V4 H9", "M15 4 H20 V9", "M20 15 V20 H15", "M9 20 H4 V15") }
+    val ExitFullscreen by lazy { icon("ExitFullscreen", "M9 4 V9 H4", "M20 9 H15 V4", "M15 20 V15 H20", "M4 15 H9 V20") }
     val Rewind by lazy {
         icon(
             "Rewind",

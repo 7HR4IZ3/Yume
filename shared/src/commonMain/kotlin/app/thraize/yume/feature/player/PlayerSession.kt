@@ -81,6 +81,9 @@ class PlayerSession(
         controller.seekTo(ms)
     }
 
+    /** "Show · Episode 3", for a window's title. */
+    val playingTitle: String? get() = _current.value?.request?.let { listOfNotNull(it.title, it.subtitle).joinToString(" · ") }
+
     /** A button pressed in the popup: "toggle", "skip", "next", "back" or "forward". */
     fun popupAction(action: String) {
         val p = controller.state.value
@@ -123,6 +126,7 @@ class PlayerSession(
         _session.update { SessionState(servers = listOf(StreamOption("", "", request.media.url, request.media.headers)) + request.alternatives) }
         controller.setSpeed(vm.prefs.speed ?: settings.value.defaultSpeed)
         controller.setNowPlaying(request.title, request.subtitle, null)
+        controller.preferAudio(wantedAudio(vm))
         val start = vm.startPositionMs()
         val gen = ++generation
         val track = vm.state.value.track
@@ -222,10 +226,9 @@ class PlayerSession(
             switchServer(s.serverIndex + 1, p.positionMs)
             notice("Trying another server")
         }
-        // The audio track for this show: what was chosen before, else the original for a subtitled episode, English for a dub.
         if (p.audioTracks.size > 1 && !audioSet) {
             audioSet = true
-            val wanted = vm.prefs.audioLanguage ?: if (vm.request.mode == AudioMode.Dub) "en" else "ja"
+            val wanted = wantedAudio(vm)
             p.audioTracks.firstOrNull { it.language == wanted }?.let { if (it.index != p.audioIndex) controller.selectAudio(it.index) }
         }
         if (p.ended && p.durationMs > 0 && !handedOver) {
@@ -247,10 +250,14 @@ class PlayerSession(
 
     private var audioSet = false
 
+    /** The audio language for this show: what was chosen before, else the original for a subtitled episode, English for a dub. */
+    private fun wantedAudio(vm: PlayerViewModel) = vm.prefs.audioLanguage ?: if (vm.request.mode == AudioMode.Dub) "en" else "ja"
+
     fun switchServer(index: Int, positionMs: Long = controller.state.value.positionMs) {
         val s = _session.value.servers.getOrNull(index) ?: return
         _session.update { it.copy(serverIndex = index) }
         audioSet = false
+        _current.value?.let { controller.preferAudio(wantedAudio(it)) }
         controller.load(MediaSpec(s.url, s.headers), positionMs, autoplay = true)
     }
 

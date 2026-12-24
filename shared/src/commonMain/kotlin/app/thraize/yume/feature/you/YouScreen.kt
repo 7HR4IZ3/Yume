@@ -1,5 +1,7 @@
 package app.thraize.yume.feature.you
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.key
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -71,6 +73,8 @@ fun YouScreen(
     library: LibraryStore = koinInject(),
     onOpenSettings: (SettingsPage) -> Unit = {},
     onOpenStats: () -> Unit = {},
+    /** The settings page open beside this one, on a desktop. */
+    openPage: SettingsPage? = null,
 ) {
     val c = Yume.colors
     val data by settings.state.collectAsState()
@@ -81,6 +85,7 @@ fun YouScreen(
 
     val stats = remember(prog) { WatchStats.compute(prog.items.values, nowMillis(), TimeZone.currentSystemDefault()) }
 
+    fun open(page: SettingsPage) = if (page == openPage) Modifier.background(c.accentSoft, RoundedCornerShape(18.dp)) else Modifier
     Column(modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
         Text("You", style = YumeType.screenTitle, color = c.ink, modifier = Modifier.padding(top = 18.dp, bottom = 16.dp))
 
@@ -106,11 +111,11 @@ fun YouScreen(
 
         Spacer(Modifier.height(16.dp))
         SettingsCard {
-            NavRow("Playback", YumeIcons.Play, c.pastels[0], { onOpenSettings(SettingsPage.Playback) })
+            NavRow("Playback", YumeIcons.Play, c.pastels[0], { onOpenSettings(SettingsPage.Playback) }, modifier = open(SettingsPage.Playback))
             Hairline(Modifier.padding(start = 58.dp))
-            NavRow("Downloads", YumeIcons.Download, c.pastels[3], { onOpenSettings(SettingsPage.Downloads) })
+            NavRow("Downloads", YumeIcons.Download, c.pastels[3], { onOpenSettings(SettingsPage.Downloads) }, modifier = open(SettingsPage.Downloads))
             Hairline(Modifier.padding(start = 58.dp))
-            NavRow("About", YumeIcons.Info, c.pastels[2], { onOpenSettings(SettingsPage.About) })
+            NavRow("About", YumeIcons.Info, c.pastels[2], { onOpenSettings(SettingsPage.About) }, modifier = open(SettingsPage.About))
         }
 
         Spacer(Modifier.height(26.dp))
@@ -122,6 +127,18 @@ fun YouScreen(
             title = "18+", body = "Mature titles will appear in lists and search. Confirm you are 18 or older.", confirm = "I am 18+",
             onConfirm = { settings.update { it.copy(showAdult = true) }; confirming = false }, onDismiss = { confirming = false },
         )
+    }
+}
+
+/** You on a desktop: the page on the left as ever, and the settings it leads to open beside it. */
+@Composable
+fun YouDesktop(onOpenStats: () -> Unit) {
+    var page by rememberSaveable { mutableStateOf(SettingsPage.Playback) }
+    Row(Modifier.fillMaxSize()) {
+        YouScreen(Modifier.width(384.dp), onOpenSettings = { page = it }, onOpenStats = onOpenStats, openPage = page)
+        Box(Modifier.weight(1f)) {
+            key(page) { SettingsScreen(page, onBack = null) }
+        }
     }
 }
 

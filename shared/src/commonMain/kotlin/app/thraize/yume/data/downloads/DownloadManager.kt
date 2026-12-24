@@ -37,6 +37,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -92,7 +93,8 @@ class DownloadManager(
     /** Live 0..1 progress of the item being saved, finer than what is written to disk. */
     val progress: StateFlow<Map<String, Float>> = _progress
 
-    private var worker: Job? = null
+    /** Wakes the one worker. A signal sent while it is finishing is kept, so an item queued at that moment is not left waiting. */
+    private val wake = Channel<Unit>(Channel.CONFLATED)
     private var current: Pair<String, Job>? = null
     private val stateLock = Mutex()
 
@@ -109,6 +111,7 @@ class DownloadManager(
                 }
             })
         }
+        scope.launch { for (signal in wake) runQueue() }
         kick()
     }
 
@@ -227,20 +230,21 @@ class DownloadManager(
         doc.update { d -> d.copy(items = d.items.map { if (it.id == id) f(it) else it }) }
 
     private fun kick() {
-        if (worker?.isActive == true) return
-        worker = scope.launch {
-            while (true) {
-                val next = items.firstOrNull { it.state == DownloadState.Queued } ?: break
-                if (wifiOnly() && isMetered()) {
-                    _waitingForWifi.value = true
-                    delay(4_000) // look again shortly: the connection may have changed
-                    continue
-                }
-                _waitingForWifi.value = false
-                runItem(next.id)
+        wake.trySend(Unit)
+    }
+
+    private suspend fun runQueue() {
+        while (true) {
+            val next = items.firstOrNull { it.state == DownloadState.Queued } ?: break
+            if (wifiOnly() && isMetered()) {
+                _waitingForWifi.value = true
+                delay(4_000) // look again shortly: the connection may have changed
+                continue
             }
             _waitingForWifi.value = false
+            runItem(next.id)
         }
+        _waitingForWifi.value = false
     }
 
     private suspend fun runItem(id: String) {

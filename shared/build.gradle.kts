@@ -13,6 +13,11 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
 
+    // Windows and Linux (and macOS, for development).
+    jvm("desktop") {
+        compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+    }
+
     listOf(iosX64(), iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "Shared"
@@ -58,6 +63,13 @@ kotlin {
             implementation(libs.media3.exoplayer.hls)
             implementation(libs.media3.ui)
             implementation(libs.media3.datasource.okhttp)
+        }
+        val desktopMain by getting
+        desktopMain.dependencies {
+            implementation(libs.ktor.client.okhttp)
+            implementation(libs.kotlinx.coroutines.swing)
+            // Calls into libmpv, the desktop video player.
+            implementation(libs.jna)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)

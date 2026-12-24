@@ -10,7 +10,7 @@ Thanks for helping out. This guide covers how to set up the project, the convent
 
 ## Setup
 
-Follow [Getting started](README.md#getting-started) in the README. In short, you need JDK 21 and Android Studio for Android, plus Xcode and XcodeGen for iOS.
+Follow [Getting started](README.md#getting-started) in the README. In short, you need JDK 21 and Android Studio for Android, plus Xcode and XcodeGen for iOS. The desktop app needs only JDK 21, and libmpv on Linux.
 
 ## Where code goes
 
@@ -21,9 +21,10 @@ Yume shares as much as possible. Before adding platform code, check whether it c
 | Screens, view models, UI components | `shared/src/commonMain/.../feature/` and `core/ui/` |
 | Data, networking, storage, downloads | `shared/src/commonMain/.../data/` |
 | Models | `shared/src/commonMain/.../domain/` |
-| Platform APIs (player, files, notifications) | An `expect`/interface in `commonMain`, implemented in `androidMain` and `iosMain` |
+| Platform APIs (player, files, notifications) | An `expect`/interface in `commonMain`, implemented in `androidMain`, `iosMain` and `desktopMain` |
 | Android entry point, PiP actions, widget | `androidApp/` |
 | iOS app delegate, WidgetKit | `iosApp/` (Swift) |
+| Desktop window, shortcuts, installers | `desktopApp/` |
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the main flows.
 
@@ -31,7 +32,7 @@ Yume shares as much as possible. Before adding platform code, check whether it c
 
 - **Kotlin style:** the official Kotlin code style (`kotlin.code.style=official`), with 4-space indent and no wildcard imports.
 - **Dependencies:** add versions to `gradle/libs.versions.toml` and reference them as `libs.*`. Don't hard-code versions in build files.
-- **DI:** register new services in `di/Koin.kt` (common) or the platform modules (`AndroidModule`, `IosModule`).
+- **DI:** register new services in `di/Koin.kt` (common) or the platform modules (`AndroidModule`, `IosModule`, `DesktopModule`).
 - **Comments:** explain *why*, not *what*, especially for platform quirks. A note like "AVPlayer will not open a file:// playlist" saves the next person an afternoon.
 - **iOS project:** edit `iosApp/project.yml`, not the generated `.xcodeproj` (that one is git-ignored). Run `xcodegen generate` after changing it.
 - **Strings in the UI:** keep them short, plain and consistent with the screens around them.

@@ -1,5 +1,7 @@
 package app.thraize.yume.core.ui.components
 
+import app.thraize.yume.core.ui.LocalWindowControls
+import app.thraize.yume.core.ui.LocalDesktop
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,7 +64,13 @@ fun SectionHeader(id: String, icon: ImageVector, label: String, onMore: (() -> U
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (onMore != null) {
+        if (onMore != null && LocalWindowControls.current != null) {
+            // With a mouse the words can be clicked: no need for a target the size of a finger.
+            Text(
+                "See all", style = YumeType.chip, color = c.accent,
+                modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "See all $label", onClick = onMore).padding(horizontal = 12.dp, vertical = 7.dp),
+            )
+        } else if (onMore != null) {
             Box(
                 Modifier
                     .size(34.dp)
@@ -106,7 +114,7 @@ fun HeroSkeleton() {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 30.dp, vertical = 14.dp)
-            .height(if (LocalLandscape.current) 310.dp else 442.dp)
+            .height(if (LocalDesktop.current) 380.dp else if (LocalLandscape.current) 310.dp else 442.dp)
             .breathing()
             .clip(RoundedCornerShape(28.dp))
             .background(Yume.colors.pastels[1]),
@@ -119,10 +127,10 @@ fun RailSkeleton() {
     Column(Modifier.padding(top = 22.dp)) {
         Box(Modifier.padding(horizontal = 24.dp).size(38.dp).breathing().clip(CircleShape).background(c.pastels[4]))
         Row(Modifier.padding(horizontal = 24.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            repeat(3) { i ->
+            repeat(if (LocalDesktop.current) 12 else 3) { i ->
                 Box(
                     Modifier
-                        .width(128.dp)
+                        .width(rowCoverWidth)
                         .aspectRatio(2f / 3f)
                         .breathing()
                         .clip(RoundedCornerShape(16.dp))

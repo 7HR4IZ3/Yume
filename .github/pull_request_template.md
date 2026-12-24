@@ -7,6 +7,7 @@
 - [ ] `./gradlew :shared:testDebugUnitTest` passes
 - [ ] Tried on Android (device / emulator: …)
 - [ ] Tried on iOS (device / simulator: …)
+- [ ] Tried on desktop (Windows / Linux: …)
 
 ## Screenshots / recordings
 

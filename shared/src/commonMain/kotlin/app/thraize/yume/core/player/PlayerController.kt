@@ -48,6 +48,9 @@ interface PlayerController {
     /** Picture-in-picture, where the platform has it. */
     fun enterPictureInPicture() {}
 
+    /** The language media loaded from now on should start in, for players that open one audio track rather than all of them. */
+    fun preferAudio(language: String?) {}
+
     /** Picks one of [PlayerState.audioTracks]. */
     fun selectAudio(index: Int) {}
 

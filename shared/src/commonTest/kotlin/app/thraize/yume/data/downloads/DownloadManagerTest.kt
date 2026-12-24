@@ -235,6 +235,16 @@ class DownloadManagerTest {
     }
 
     @Test
+    fun anItemQueuedJustAsTheWorkerRunsDryStillStarts() = realTime { scope ->
+        // A new manager looks at its empty queue at once; the item lands in that same instant. Many rounds, to hit it.
+        repeat(300) {
+            val m = manager(scope)
+            val item = m.enqueue(request(StreamOption("sun", "x", "https://cdn.test/master.m3u8", emptyMap(), true)))
+            m.await(item.id, DownloadState.Failed) // refused by the CDN, which is the quickest proof that it was started
+        }
+    }
+
+    @Test
     fun askingForTheSameEpisodeTwiceFindsTheFirst() = realTime { scope ->
         val m = manager(scope)
         val a = m.enqueue(request(stream("https://cdn.test/master.m3u8")))

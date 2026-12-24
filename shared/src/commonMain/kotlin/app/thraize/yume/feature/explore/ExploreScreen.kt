@@ -1,5 +1,7 @@
 package app.thraize.yume.feature.explore
 
+import app.thraize.yume.core.ui.components.ToolbarButton
+import app.thraize.yume.core.ui.LocalDesktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +34,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.thraize.yume.core.ui.components.ScrollRow
 import app.thraize.yume.core.ui.components.ChoiceChip
 import app.thraize.yume.core.ui.components.EmptyState
 import app.thraize.yume.core.ui.components.OptionLabel
@@ -69,7 +71,9 @@ fun ExploreScreen(
     val focusManager = LocalFocusManager.current
     var showFilters by remember { mutableStateOf(false) }
 
-    LaunchedEffect(focusSearch) { if (focusSearch) runCatching { focus.requestFocus() } }
+    val desktop = LocalDesktop.current
+
+    LaunchedEffect(focusSearch) { if (focusSearch && !desktop) runCatching { focus.requestFocus() } }
     // A new search (text, sort or filter) starts at the top; the grid keeps its scroll state through the skeleton.
     LaunchedEffect(ui.loading) { if (ui.loading) gridState.scrollToItem(0) }
 
@@ -82,7 +86,7 @@ fun ExploreScreen(
             indicatorTop = 84.dp,
         ) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                Row(
+                if (!desktop) Row(
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -116,7 +120,7 @@ fun ExploreScreen(
                 }
                 // Recent searches: one tap runs it again. Only while the field is empty.
                 if (ui.query.isEmpty() && ui.history.isNotEmpty()) {
-                    LazyRow(
+                    ScrollRow(
                         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -149,15 +153,23 @@ fun ExploreScreen(
                         }
                     }
                 }
-                LazyRow(
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(ExploreSorts, key = { it.name }) { sort ->
-                        ChoiceChip(sort.label, selected = sort == ui.sort, onClick = {
-                            focusManager.clearFocus()
-                            viewModel.setSort(sort)
-                        })
+                Row(verticalAlignment = Alignment.Top) {
+                    ScrollRow(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(ExploreSorts, key = { it.name }) { sort ->
+                            ChoiceChip(sort.label, selected = sort == ui.sort, onClick = {
+                                focusManager.clearFocus()
+                                viewModel.setSort(sort)
+                            })
+                        }
+                    }
+                    // The desktop's search field is in the toolbar, so its two neighbours sit at the end of this row.
+                    if (desktop) Row(Modifier.padding(end = 24.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ToolbarButton(YumeIcons.Dice, "Surprise me") { if (!ui.surprising) viewModel.surprise(onOpenAnime) }
+                        ToolbarButton(YumeIcons.Tune, if (ui.filters.isEmpty) "Filters" else "Filters · ${ui.filters.count}", active = !ui.filters.isEmpty) { showFilters = true }
                     }
                 }
 
@@ -243,7 +255,7 @@ private fun FilterContent(filters: ExploreFilters, onChange: (ExploreFilters) ->
         }
         Box(Modifier.padding(top = 18.dp))
         OptionLabel("Year")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ScrollRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items((thisYear downTo thisYear - 25).toList(), key = { it }) { y ->
                 ChoiceChip("$y", filters.year == y, { onChange(filters.copy(year = if (filters.year == y) null else y)) })
             }

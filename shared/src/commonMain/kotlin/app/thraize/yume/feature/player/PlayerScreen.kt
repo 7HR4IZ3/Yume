@@ -1,5 +1,10 @@
 package app.thraize.yume.feature.player
 
+import app.thraize.yume.core.ui.LocalDesktop
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
@@ -54,6 +59,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
@@ -63,7 +70,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.thraize.yume.core.player.PlayerSurface
+import app.thraize.yume.core.player.PlayerCommand
+import app.thraize.yume.core.player.PlayerCommands
 import app.thraize.yume.core.player.showRoutePicker
 import app.thraize.yume.core.player.currentVolume
 import app.thraize.yume.core.player.setVolume
@@ -78,6 +86,7 @@ import app.thraize.yume.core.player.seekTarget
 import app.thraize.yume.core.player.setBrightness
 import app.thraize.yume.core.player.tapZone
 import app.thraize.yume.core.ui.KeepScreenOn
+import app.thraize.yume.core.ui.LocalWindowControls
 import app.thraize.yume.core.ui.PlatformBackHandler
 import app.thraize.yume.core.ui.components.CoverImage
 import app.thraize.yume.core.ui.components.PillButton
@@ -135,6 +144,11 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
     val haptics = app.thraize.yume.core.ui.rememberHaptics()
     val feel = settings.hapticsOn
 
+    // On a desktop there is a window and a mouse: moving it wakes the controls, a click plays or pauses, a double click fills the screen.
+    val window = LocalWindowControls.current
+    val desktop = LocalDesktop.current
+    var wakeTick by remember { mutableIntStateOf(0) }
+
     fun flash(text: String) { hud = text; hudTick++ }
 
     PlatformBackHandler(enabled = true) {
@@ -150,7 +164,7 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
     LaunchedEffect(sess.notice) { sess.notice?.let { flash(it); session.consumeNotice() } }
     LaunchedEffect(ui.message) { ui.message?.let { flash(it) } }
     // Controls fade away a few seconds into playback.
-    LaunchedEffect(controlsVisible, player.isPlaying, sheet, scrub) {
+    LaunchedEffect(controlsVisible, player.isPlaying, sheet, scrub, wakeTick) {
         if (controlsVisible && player.isPlaying && sheet == Sheet.None && scrub == null) { delay(3_500); controlsVisible = false }
     }
     LaunchedEffect(sideTick) { if (sideTick > 0) { delay(1_000); sideShown = false } }
@@ -163,6 +177,39 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
         flash((if (sign < 0) "−" else "+") + settings.skipSeconds + "s")
     }
 
+    var level by remember { mutableFloatStateOf(currentVolume()) }
+    var beforeMute by remember { mutableFloatStateOf(1f) }
+    /** The control bar shows the level itself; without it on screen the gauge at the side does. */
+    fun volume(to: Float) {
+        if (level > 0f) beforeMute = level
+        setVolume(to.coerceIn(0f, 1f))
+        level = currentVolume()
+        if (!controlsVisible || !desktop) { sideKind = 2; sideValue = level; sideShown = true; sideTick++ }
+    }
+    fun toggleMute() { if (currentVolume() > 0f) volume(0f) else volume(beforeMute) }
+    fun toggleSubtitles() {
+        val on = !vm.settings.value.showSubtitles
+        vm.settings.update { it.copy(showSubtitles = on) }
+        flash(if (on) "Subtitles on" else "Subtitles off")
+    }
+
+    // Keyboard shortcuts (desktop).
+    LaunchedEffect(session, vm) {
+        PlayerCommands.flow.collect { command ->
+            when (command) {
+                PlayerCommand.TogglePlay -> if (currentPlayer.playWhenReady) controller.pause() else controller.play()
+                PlayerCommand.Back -> seekBy(-1)
+                PlayerCommand.Forward -> seekBy(1)
+                PlayerCommand.VolumeUp -> volume(currentVolume() + 0.05f)
+                PlayerCommand.VolumeDown -> volume(currentVolume() - 0.05f)
+                PlayerCommand.Mute -> toggleMute()
+                PlayerCommand.Next -> session.playNext()
+                PlayerCommand.Skip -> session.skipNow()
+                PlayerCommand.Subtitles -> toggleSubtitles()
+            }
+        }
+    }
+
     val skip = activeSkip(request.skipTimes, player.positionMs / 1000.0, settings.skipIntro, settings.skipOutro)
     val cue = if (settings.showSubtitles && ui.track != null) activeCue(ui.shownCues, player.positionMs - subDelayMs) else null
     // Underneath: the original line when a translation is on and asked for, otherwise the chosen second language.
@@ -173,7 +220,23 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
         else -> null
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        if (window == null) Modifier.fillMaxSize()
+        else Modifier.fillMaxSize()
+            .pointerHoverIcon(if (!controlsVisible && sheet == Sheet.None && epOpen < 0.05f) window.hiddenPointer else androidx.compose.ui.input.pointer.PointerIcon.Default)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    var last = Offset.Unspecified
+                    while (true) {
+                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        val at = event.changes.firstOrNull()?.position ?: continue
+                        // Only a real movement counts: the picture changing under a resting mouse also sends events.
+                        if (event.type == PointerEventType.Move && last != Offset.Unspecified && at != last) { controlsVisible = true; wakeTick++ }
+                        last = at
+                    }
+                }
+            },
+    ) {
         // Touch layer. Tap: show or hide the controls. Double-tap: jump back or forward. Hold: play at double speed while held.
         // Drag sideways: scrub. Left side up or down: brightness, right side: volume. In the middle, drag down to fold the
         // player into the mini bar and drag up to raise the episodes; both follow the finger and settle with its speed.
@@ -188,7 +251,17 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
             Modifier
                 .fillMaxSize()
                 .onSizeChanged { size = it }
-                .pointerInput(settings.skipSeconds, settings.gestureDoubleTap, settings.gestureHold) {
+                // The wheel over the picture is the volume.
+                .then(if (window == null) Modifier else Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val by = if (event.type == PointerEventType.Scroll) event.changes.firstOrNull()?.scrollDelta?.y ?: 0f else 0f
+                            if (by != 0f) { volume(currentVolume() - 0.05f * by.coerceIn(-1f, 1f)); event.changes.forEach { it.consume() } }
+                        }
+                    }
+                })
+                .pointerInput(settings.skipSeconds, settings.gestureDoubleTap, settings.gestureHold, window) {
                     detectTapGestures(
                         onPress = {
                             val held = withTimeoutOrNull(450) { tryAwaitRelease() } == null
@@ -200,9 +273,13 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
                                 controller.setSpeed(prefs.speed ?: settings.defaultSpeed)
                             }
                         },
-                        onTap = { controlsVisible = !controlsVisible },
+                        onTap = {
+                            if (window == null) controlsVisible = !controlsVisible
+                            else if (currentPlayer.playWhenReady) controller.pause() else controller.play()
+                        },
                         onDoubleTap = { at ->
-                            if (settings.gestureDoubleTap) when (tapZone(at.x, size.width.toFloat())) {
+                            if (window != null) window.toggleFullscreen()
+                            else if (settings.gestureDoubleTap) when (tapZone(at.x, size.width.toFloat())) {
                                 TapZone.Back -> seekBy(-1)
                                 TapZone.Forward -> seekBy(1)
                                 TapZone.Center -> if (currentPlayer.playWhenReady) controller.pause() else controller.play()
@@ -269,6 +346,7 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
                 },
         )
 
+        val clearOfBar = if (desktop) 112.dp else 150.dp // the desktop's controls are a single slim row
         // Subtitles are drawn by the app, so they look and behave the same for streams and saved files.
         if ((cue != null || cue2 != null) && epOpen < 0.05f) {
             // Where the picture ends: in portrait it is a 16:9 band in the middle of the screen, so the lines sit just inside its
@@ -277,12 +355,14 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
             val target = with(density) {
                 val bandHeight = size.width * 9f / 16f
                 if (size.width > 0 && !player.fill && size.height > bandHeight * 1.25f) ((size.height - bandHeight) / 2f).toDp() + 14.dp
-                else if (controlsVisible) 150.dp else 40.dp
+                else if (controlsVisible) clearOfBar else 40.dp
             }
             val lift by androidx.compose.animation.core.animateDpAsState(target + (settings.subtitleLift * 120).dp, label = "subtitle-lift")
             SubtitleLines(
                 primary = cue?.text, secondary = cue2?.text, settings = settings, italic = cue?.italic == true,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = lift, start = 28.dp, end = 28.dp),
+                // A desktop screen is watched from further away than a phone: there the lines grow with the picture.
+                scale = if (window == null) 1f else with(density) { (size.width.toDp() / 900.dp).coerceIn(1f, 2.4f) },
             )
         }
 
@@ -307,17 +387,17 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
             }
         }
 
-        if (skip != null) {
+        if (skip != null && player.durationMs > 0) {
             GlassPill(
                 label = skip.kind.buttonLabel(), icon = YumeIcons.SkipNext, accent = true,
                 onClick = { if (feel) haptics.soft(); controller.seekTo(skip.endSec * 1000L); controlsVisible = true },
-                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 24.dp, bottom = if (controlsVisible) 150.dp else 40.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 24.dp, bottom = if (controlsVisible) clearOfBar else 40.dp),
             )
         }
 
         AnimatedVisibility(controlsVisible, Modifier.graphicsLayer { alpha = 1f - epOpen }, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f)))
+                if (!desktop) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f)))
                 Box(Modifier.fillMaxWidth().height(170.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent))))
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(230.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.86f)))))
 
@@ -335,11 +415,11 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
                         item = download, progress = download?.let { downloadProgress[it.id] } ?: 0f,
                         onSave = { vm.saveEpisode(player.audioTracks.getOrNull(player.audioIndex)?.language) }, onPause = { vm.pauseDownload() }, onSaved = { flash("Saved on this device") },
                     )
-                    GlassButton(YumeIcons.Tune, "Options", { sheet = Sheet.Options })
+                    if (!desktop) GlassButton(YumeIcons.Tune, "Options", { sheet = Sheet.Options })
                 }
 
-                // centre controls
-                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(34.dp)) {
+                // centre controls: a desktop has them in the bar below, and a click on the picture
+                if (!desktop) Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(34.dp)) {
                     GlassButton(YumeIcons.Rewind, "Back ${settings.skipSeconds} seconds", { seekBy(-1) }, size = 58)
                     Box(
                         Modifier.size(84.dp).then(if (player.buffering && player.error == null) Modifier.breathing() else Modifier)
@@ -353,7 +433,7 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
                 // bottom: seek bar with its times, then the row of secondary controls
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 14.dp)) {
                     val shown = scrub?.let { (it * player.durationMs).toLong() } ?: player.positionMs
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (!desktop) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(formatClock(shown), style = YumeType.chip, color = Color.White)
                         Spacer(Modifier.weight(1f))
                         Text("−" + formatClock((player.durationMs - shown).coerceAtLeast(0)), style = YumeType.chip, color = Glass.textSoft)
@@ -364,17 +444,44 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
                         buffered = if (player.durationMs > 0) (player.bufferedMs.toFloat() / player.durationMs).coerceIn(0f, 1f) else 0f,
                         onScrub = { scrub = it },
                         onCommit = { f -> scrub = null; if (feel) haptics.tick(); if (player.durationMs > 0) controller.seekTo((f * player.durationMs).toLong()) },
+                        timeAt = if (window != null && player.durationMs > 0) ({ f -> formatClock((f * currentPlayer.durationMs).toLong()) }) else null,
                         chapters = if (player.durationMs > 0) request.skipTimes.map { (it.startSec * 1000f / player.durationMs).coerceIn(0f, 1f) to (it.endSec * 1000f / player.durationMs).coerceIn(0f, 1f) } else emptyList(),
                     )
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // A desktop's one bar: what plays on the left, what it looks like on the right.
+                    if (desktop) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        PlayerIcon(if (player.playWhenReady) YumeIcons.Pause else YumeIcons.Play, if (player.playWhenReady) "Pause (Space)" else "Play (Space)", size = 26) { if (player.playWhenReady) controller.pause() else controller.play() }
+                        PlayerIcon(YumeIcons.Rewind, "Back ${settings.skipSeconds} seconds (←)") { seekBy(-1) }
+                        PlayerIcon(YumeIcons.Forward, "Forward ${settings.skipSeconds} seconds (→)") { seekBy(1) }
+                        if (ui.hasNext) PlayerIcon(YumeIcons.SkipNext, if (ui.nextLoading) "Loading…" else "Next episode (N)") { session.playNext() }
+                        VolumeControl(level, onChange = { volume(it) }, onMute = { toggleMute() })
+                        Text(formatClock(shown), style = YumeType.chip, color = Color.White, modifier = Modifier.padding(start = 16.dp))
+                        Text("  /  " + formatClock(player.durationMs), style = YumeType.chip, color = Glass.textSoft)
+                        Spacer(Modifier.weight(1f))
+                        if (ui.episodes.size > 1) PlayerIcon(YumeIcons.Film, "Episodes") { motion.openEpisodes() }
+                        if (request.subtitles.isNotEmpty()) PlayerIcon(YumeIcons.Subtitles, if (settings.showSubtitles) "Hide subtitles (C)" else "Show subtitles (C)", active = settings.showSubtitles) { toggleSubtitles() }
+                        PlayerIcon(YumeIcons.Tune, "Options") { sheet = Sheet.Options }
+                        PlayerIcon(YumeIcons.Pip, "Small window") { controller.enterPictureInPicture() }
+                        if (window != null) PlayerIcon(if (window.fullscreen) YumeIcons.ExitFullscreen else YumeIcons.Fullscreen, if (window.fullscreen) "Leave full screen (F)" else "Full screen (F)") { window.toggleFullscreen() }
+                    }
+                    else Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (ui.episodes.size > 1) GlassPill("Episodes", { motion.openEpisodes() }, icon = YumeIcons.Film)
                         if (ui.hasNext) GlassPill(if (ui.nextLoading) "Loading…" else "Next", { session.playNext() }, icon = YumeIcons.SkipNext, description = "Next episode")
                         Spacer(Modifier.weight(1f))
                         if (routePickerAvailable) GlassPill(null, { showRoutePicker() }, icon = YumeIcons.Airplay, description = "AirPlay")
                         GlassPill(null, { controller.enterPictureInPicture() }, icon = YumeIcons.Pip, description = "Picture in picture")
+                        if (window != null) GlassPill(
+                            null, { window.toggleFullscreen() }, icon = if (window.fullscreen) YumeIcons.ExitFullscreen else YumeIcons.Fullscreen,
+                            description = if (window.fullscreen) "Leave full screen" else "Full screen",
+                        )
                     }
                 }
             }
+        }
+
+        // With no big button in the middle to breathe, a wait for the stream shows its own ring.
+        if (desktop && player.buffering && player.error == null && hud == null) {
+            val spin by rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)))
+            ProgressRing(0.28f, Modifier.align(Alignment.Center).size(54.dp).graphicsLayer { rotationZ = spin }, color = Color.White, track = Color.White.copy(alpha = 0.2f), strokeWidth = 4.dp)
         }
 
         // "Up next": a few seconds after an episode ends. The next picture with the countdown ringed over it, and a way out.
@@ -521,7 +628,7 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
                     player.audioTracks.forEachIndexed { i, a -> PickOption(a.label, player.audioIndex == a.index, { controller.selectAudio(a.index); vm.rememberAudio(a.language) }, divider = i < player.audioTracks.lastIndex) }
                 }
                 OptionsPage.Quality -> OptionGroup {
-                    PickOption("Auto", maxHeight == null, { maxHeight = null; vm.qualityCap = null; controller.setMaxHeight(null) }, detail = "Adapts to your connection")
+                    PickOption("Auto", maxHeight == null, { maxHeight = null; vm.qualityCap = null; controller.setMaxHeight(null) }, detail = if (window == null) "Adapts to your connection" else "The best there is")
                     ui.heights.forEachIndexed { i, h -> PickOption("${h}p", maxHeight == h, { maxHeight = h; vm.qualityCap = h; controller.setMaxHeight(h) }, divider = i < ui.heights.lastIndex) }
                 }
                 OptionsPage.Server -> OptionGroup {
@@ -551,7 +658,7 @@ internal fun PlayerContent(vm: PlayerViewModel, session: PlayerSession, motion: 
 @Composable
 private fun EpisodeGrid(state: androidx.compose.foundation.lazy.grid.LazyGridState, episodes: List<app.thraize.yume.data.source.EpisodeInfo>, current: Int?, onPick: (Int) -> Unit) {
     androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(168.dp),
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(if (LocalDesktop.current) 220.dp else 168.dp),
         state = state,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),

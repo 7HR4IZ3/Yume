@@ -1,5 +1,9 @@
 package app.thraize.yume.feature.browse
 
+import app.thraize.yume.core.ui.components.gridCoverMin
+import app.thraize.yume.core.ui.PageScrollbar
+import app.thraize.yume.core.ui.LocalDesktop
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
@@ -28,20 +32,22 @@ import app.thraize.yume.core.ui.components.breathing
 import app.thraize.yume.core.ui.theme.Yume
 import app.thraize.yume.domain.Anime
 
-/** Nine grey-pastel cards, shown while the first page loads. */
+/** Grey-pastel cards, shown while the first page loads. */
 @Composable
 fun GridSkeleton(contentPadding: PaddingValues) {
     val c = Yume.colors
+    val cover = gridCoverMin
+    val count = if (LocalDesktop.current) 24 else 9
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(104.dp),
+        columns = GridCells.Adaptive(cover),
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         userScrollEnabled = false,
     ) {
-        items(9) { i ->
+        items(count) { i ->
             Box(
-                Modifier.fillMaxWidth().height(170.dp).breathing()
+                Modifier.fillMaxWidth().height(cover * 1.63f).breathing()
                     .clip(RoundedCornerShape(16.dp))
                     .background(c.pastels[i % c.pastels.size]),
             )
@@ -70,23 +76,26 @@ fun AnimeGrid(
     LaunchedEffect(state) {
         snapshotFlow { state.isScrollInProgress }.collect { scrolling -> if (scrolling) onScrolled() }
     }
-    LazyVerticalGrid(
-        state = state,
-        columns = GridCells.Adaptive(104.dp),
-        modifier = modifier,
-        contentPadding = contentPadding,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        items(items, key = { it.id }) { anime ->
-            AnimeCard(anime, modifier = Modifier.animateItem(), onClick = { onOpen(anime) })
-        }
-        if (loadingMore) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(28.dp).breathing().clip(CircleShape).background(c.pastels[1]))
+    Box(modifier) {
+        LazyVerticalGrid(
+            state = state,
+            columns = GridCells.Adaptive(gridCoverMin),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            items(items, key = { it.id }) { anime ->
+                AnimeCard(anime, modifier = Modifier.animateItem(), onClick = { onOpen(anime) })
+            }
+            if (loadingMore) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(28.dp).breathing().clip(CircleShape).background(c.pastels[1]))
+                    }
                 }
             }
         }
+        PageScrollbar(state, Modifier.align(Alignment.CenterEnd))
     }
 }

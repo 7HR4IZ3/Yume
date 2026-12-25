@@ -1,6 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.security.MessageDigest
 
@@ -137,15 +138,28 @@ tasks.withType<AbstractJPackageTask>().matching { it.targetFormat == TargetForma
     doLast {
         val deb = packages.get().asFile.listFiles().orEmpty().single { it.extension == "deb" }
         val dir = work.get().asFile
+        val control = dir.resolve("control")
         tools.files.delete { delete(dir) }
-        dir.parentFile.mkdirs()
-        tools.exec.exec { commandLine("dpkg-deb", "-R", deb.path, dir.path) }
-        val script = dir.resolve("DEBIAN/postinst")
+        dir.mkdirs()
+        // Only the control files are unpacked and put back: the program itself stays as jpackage compressed it.
+        tools.exec.exec { commandLine("dpkg-deb", "-e", deb.path, control.path) }
+        val script = control.resolve("postinst")
         val before = script.readText()
         val after = before.replaceFirst("xdg-desktop-menu install", "mkdir -p /usr/share/applications /usr/share/desktop-directories\nxdg-desktop-menu install")
         check(after != before) { "jpackage's postinst no longer calls xdg-desktop-menu: this edit needs another look" }
         script.writeText(after)
-        tools.exec.exec { commandLine("dpkg-deb", "--root-owner-group", "-b", dir.path, deb.path) }
+        // A .deb is an ar file of three members, the control archive before the data. The new one is gzip, which every dpkg reads
+        // and every build machine can write: the one dpkg-deb made may be .zst, which tar cannot write without the zstd tool.
+        val members = ByteArrayOutputStream()
+        tools.exec.exec {
+            commandLine("ar", "t", deb.path)
+            standardOutput = members
+        }
+        val names = members.toString().lines()
+        val archive = dir.resolve("control.tar.gz")
+        tools.exec.exec { commandLine("tar", "--owner=0", "--group=0", "--numeric-owner", "-C", control.path, "-czf", archive.path, ".") }
+        tools.exec.exec { commandLine("ar", "d", deb.path, names.single { it.startsWith("control.tar") }) }
+        tools.exec.exec { commandLine("ar", "rb", names.single { it.startsWith("data.tar") }, deb.path, archive.path) }
         tools.files.delete { delete(dir) }
     }
 }

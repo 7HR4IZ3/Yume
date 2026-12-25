@@ -146,6 +146,8 @@ An installer can only be built on the system it is for:
 ./gradlew :desktopApp:packageMsi :desktopApp:packageExe      # on Windows
 ```
 
+To try a change you do not need a package: `./gradlew :desktopApp:createDistributable` makes the same program, unpacked, in `desktopApp/build/compose/binaries/main/app/`. For a local `.rpm`, put `XDG_CONFIG_HOME="$PWD/desktopApp"` before the command to use much faster compression (rpm 6 and later; leave it out for packages you give to others).
+
 They end up in `desktopApp/build/compose/binaries/main/`. The Desktop workflow builds all of them on every push to `main` and keeps them as artifacts.
 
 > **Packages for other people:** build them with [Temurin](https://adoptium.net) 21 (point `JAVA_HOME` at it). The Java that Linux distributions ship uses that distribution's own image and font libraries, so a package made with it may not start anywhere else. Run `./gradlew :desktopApp:clean` after switching, or the old Java is packed again.

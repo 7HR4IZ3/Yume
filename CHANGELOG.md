@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - A desktop layout for it: sidebar, search field, two-pane settings, a week-wide schedule, right-click menus, a control bar in the player, and keyboard shortcuts throughout.
 
 ### Fixed
+- Swiping back from the left edge no longer goes off by accident: it takes a clear sideways swipe, and going back twice from one swipe on Android is fixed.
 - Filipino audio is no longer listed as Finnish.
 - A failed write no longer stops settings, progress and downloads from being saved for the rest of the session.
 - An episode queued just as the previous download finished could wait forever.

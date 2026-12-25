@@ -71,6 +71,11 @@ kotlin {
             // Calls into libmpv, the desktop video player.
             implementation(libs.jna)
         }
+        val desktopTest by getting
+        desktopTest.dependencies {
+            // Draws screens off screen, so gestures can be tested with real touches.
+            implementation(compose.desktop.currentOs)
+        }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }

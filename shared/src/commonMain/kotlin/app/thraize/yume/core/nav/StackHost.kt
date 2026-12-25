@@ -28,6 +28,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -38,7 +39,8 @@ import kotlin.math.abs
  * - Opening a screen slides it in from the right over the one beneath, which drifts left and dims.
  * - Going back (back button, Android back, or [Navigator.pop] from anywhere) plays that in reverse.
  * - Swiping from the left edge drags the screen with your finger, showing the previous screen beneath;
- *   let go past a third of the width (or flick) to go back, otherwise it snaps back into place.
+ *   let go past the middle (or flick) to go back, otherwise it snaps back into place. It has to be a clearly
+ *   sideways drag from the very edge, so scrolling with a thumb near the edge doesn't set it off.
  *
  * Every screen in the stack stays composed, so going back returns to exactly where you were.
  *
@@ -147,24 +149,23 @@ fun StackHost(
                                             val tracker = VelocityTracker()
                                             tracker.addPointerInputChange(down)
                                             var dragging = false
+                                            var goBack = false
                                             var moved = Offset.Zero
                                             while (true) {
                                                 val event = awaitPointerEvent(PointerEventPass.Initial)
                                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                                 if (!change.pressed) {
-                                                    if (dragging) {
-                                                        val v = tracker.calculateVelocity().x
-                                                        val goBack = v > FLING || (v > -FLING && offset.value > w * COMMIT)
-                                                        if (goBack) nav.pop() // the stack effect finishes the slide
-                                                        else scope.launch { offset.animateTo(0f, spring(dampingRatio = 1f, stiffness = 520f)) }
+                                                    // Already used up: the system took the touch for its own back gesture, and nobody let go.
+                                                    if (dragging && !change.isConsumed) {
+                                                        goBack = swipeGoesBack(moved.x.toDp(), tracker.calculateVelocity().x.toDp(), w.toDp())
                                                     }
                                                     break
                                                 }
                                                 tracker.addPointerInputChange(change)
                                                 moved += change.positionChange()
                                                 if (!dragging) {
-                                                    if (moved.x > slop && abs(moved.x) > abs(moved.y)) dragging = true
-                                                    else if (abs(moved.y) > slop || moved.x < -slop) break // not a back swipe
+                                                    if (moved.x > slop && moved.x > abs(moved.y) * STEEPNESS) dragging = true
+                                                    else if (moved.getDistance() > slop) break // not a back swipe
                                                 }
                                                 if (dragging) {
                                                     val x = moved.x.coerceAtLeast(0f)
@@ -172,6 +173,8 @@ fun StackHost(
                                                     change.consume()
                                                 }
                                             }
+                                            if (goBack) nav.pop() // the stack effect finishes the slide
+                                            else if (dragging) scope.launch { offset.animateTo(0f, spring(dampingRatio = 1f, stiffness = 520f)) }
                                         }
                                     }
                                 } else Modifier,
@@ -183,8 +186,18 @@ fun StackHost(
     }
 }
 
-private val EDGE = 24.dp
+/** Whether letting go here means "back": a real flick that has gone some way, or a drag past the middle that isn't on its way back. */
+private fun swipeGoesBack(distance: Dp, perSecond: Dp, width: Dp): Boolean =
+    if (perSecond > FLICK) distance > FLICK_DISTANCE else perSecond > -TURNED_BACK && distance > width * COMMIT
+
+/** Narrower than the pages' own margins, so what is on a page can be dragged without this getting in the way. */
+private val EDGE = 16.dp
+/** How many times further sideways than up or down a drag has to go. */
+private const val STEEPNESS = 2f
 private const val PARALLAX = 0.3f
 private const val DIM = 0.12f
-private const val COMMIT = 0.35f
-private const val FLING = 900f
+private const val COMMIT = 0.5f
+/** Speeds, per second. In dp: in pixels the same finger would count as faster on a sharper screen. */
+private val FLICK = 700.dp
+private val TURNED_BACK = 100.dp
+private val FLICK_DISTANCE = 80.dp

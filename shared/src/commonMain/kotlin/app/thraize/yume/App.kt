@@ -241,11 +241,13 @@ private fun YumeRoot() {
     }
 
     // Screens stack over the tabs, iOS style: they slide in from the right, and a swipe from the left edge takes you back.
+    // Not in a narrow desktop window: a mouse has Esc and its own back button, and dragging from the edge is never meant as "back".
+    val touch = LocalWindowControls.current == null
     CompositionLocalProvider(LocalDockController provides dockController) {
         Box(Modifier.fillMaxSize()) {
             StackHost(
                 nav = nav,
-                edgeSwipe = { true },
+                edgeSwipe = { touch },
                 base = {
                     Box(Modifier.fillMaxSize().background(Yume.colors.canvas).horizontalSafeArea()) {
                         if (wide) {

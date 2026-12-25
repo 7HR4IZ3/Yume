@@ -27,6 +27,9 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # A pull request gets the packaged app and its self-test. Installers are the slow part, and nobody installs them from there.
+      INSTALLERS: ${{ github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -44,20 +47,26 @@ jobs:
       - name: Tests
         run: ./gradlew :shared:desktopTest --stacktrace
 
-      - name: Build the installers (Linux)
+      - name: Build the app, and the installers outside pull requests (Linux)
         if: runner.os == 'Linux'
         run: |
-          ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm :desktopApp:createDistributable --stacktrace
           mkdir -p dist
-          cp desktopApp/build/compose/binaries/main/deb/*.deb desktopApp/build/compose/binaries/main/rpm/*.rpm dist/
+          ./gradlew :desktopApp:createDistributable --stacktrace
+          if [ "$INSTALLERS" = true ]; then
+            ./gradlew :desktopApp:packageDeb :desktopApp:packageRpm --stacktrace
+            cp desktopApp/build/compose/binaries/main/deb/*.deb desktopApp/build/compose/binaries/main/rpm/*.rpm dist/
+          fi
           tar -C desktopApp/build/compose/binaries/main/app -czf dist/yume-linux-x64.tar.gz Yume
 
-      - name: Build the installers (Windows)
+      - name: Build the app, and the installers outside pull requests (Windows)
         if: runner.os == 'Windows'
         run: |
-          ./gradlew :desktopApp:packageMsi :desktopApp:packageExe :desktopApp:createDistributable --stacktrace
           mkdir -p dist
-          cp desktopApp/build/compose/binaries/main/msi/*.msi desktopApp/build/compose/binaries/main/exe/*.exe dist/
+          ./gradlew :desktopApp:createDistributable --stacktrace
+          if [ "$INSTALLERS" = true ]; then
+            ./gradlew :desktopApp:packageMsi :desktopApp:packageExe --stacktrace
+            cp desktopApp/build/compose/binaries/main/msi/*.msi desktopApp/build/compose/binaries/main/exe/*.exe dist/
+          fi
           cd desktopApp/build/compose/binaries/main/app && 7z a -tzip "$GITHUB_WORKSPACE/dist/Yume-windows-x64.zip" Yume
 
       # The packaged program itself, with its cut-down Java: opens the window and has libmpv decode a short clip.

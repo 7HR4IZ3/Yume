@@ -1,6 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.security.MessageDigest
 
@@ -137,15 +138,25 @@ tasks.withType<AbstractJPackageTask>().matching { it.targetFormat == TargetForma
     doLast {
         val deb = packages.get().asFile.listFiles().orEmpty().single { it.extension == "deb" }
         val dir = work.get().asFile
+        val control = dir.resolve("control")
         tools.files.delete { delete(dir) }
-        dir.parentFile.mkdirs()
-        tools.exec.exec { commandLine("dpkg-deb", "-R", deb.path, dir.path) }
-        val script = dir.resolve("DEBIAN/postinst")
+        dir.mkdirs()
+        // Only the control files are unpacked and put back: the program itself stays as jpackage compressed it.
+        tools.exec.exec { commandLine("dpkg-deb", "-e", deb.path, control.path) }
+        val script = control.resolve("postinst")
         val before = script.readText()
         val after = before.replaceFirst("xdg-desktop-menu install", "mkdir -p /usr/share/applications /usr/share/desktop-directories\nxdg-desktop-menu install")
         check(after != before) { "jpackage's postinst no longer calls xdg-desktop-menu: this edit needs another look" }
         script.writeText(after)
-        tools.exec.exec { commandLine("dpkg-deb", "--root-owner-group", "-b", dir.path, deb.path) }
+        // A .deb is an ar file. The name of its control archive says how it is compressed (.xz or .zst), so it is kept.
+        val members = ByteArrayOutputStream()
+        tools.exec.exec {
+            commandLine("ar", "t", deb.path)
+            standardOutput = members
+        }
+        val archive = dir.resolve(members.toString().lines().single { it.startsWith("control.tar") })
+        tools.exec.exec { commandLine("tar", "--owner=0", "--group=0", "--numeric-owner", "-C", control.path, "-caf", archive.path, ".") }
+        tools.exec.exec { commandLine("ar", "r", deb.path, archive.path) }
         tools.files.delete { delete(dir) }
     }
 }

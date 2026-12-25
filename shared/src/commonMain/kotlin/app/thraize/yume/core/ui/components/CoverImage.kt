@@ -13,7 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import app.thraize.yume.core.ui.theme.Yume
 import app.thraize.yume.core.ui.theme.pastelFor
@@ -49,10 +49,14 @@ fun CoverImage(
 @Composable
 fun Modifier.breathing(): Modifier {
     val transition = rememberInfiniteTransition()
-    val a by transition.animateFloat(
+    val a = transition.animateFloat(
         initialValue = 0.45f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
     )
-    return alpha(a)
+    // Read while drawing, so a frame only redraws. Reading it here would recompose every skeleton on screen on every frame.
+    return graphicsLayer {
+        alpha = a.value
+        clip = true
+    }
 }

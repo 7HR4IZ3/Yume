@@ -63,8 +63,9 @@ jobs:
           brew install xcodegen
           cd iosApp && xcodegen generate
 
+      # One architecture: the runner is Apple silicon, and a second one compiles and links all the Kotlin again.
       - name: Build for the simulator (unsigned)
         run: |
           xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -configuration Debug CODE_SIGNING_ALLOWED=NO build
+            -configuration Debug ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build

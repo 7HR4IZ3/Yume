@@ -1,11 +1,36 @@
 name: Desktop
 
 # Installers can only be made on the system they are for, so each one gets its own runner.
+# What can't change the result here doesn't start it: documents and the phone apps. Tags always run.
 on:
   push:
     branches: [main]
     tags: ["v*"]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "assets/**"
+      - "reference/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "androidApp/**"
+      - "iosApp/**"
+      - "shared/src/androidMain/**"
+      - "shared/src/androidUnitTest/**"
+      - "shared/src/iosMain/**"
+      - ".github/workflows/ci.yml"
   pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "assets/**"
+      - "reference/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "androidApp/**"
+      - "iosApp/**"
+      - "shared/src/androidMain/**"
+      - "shared/src/androidUnitTest/**"
+      - "shared/src/iosMain/**"
+      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 concurrency:

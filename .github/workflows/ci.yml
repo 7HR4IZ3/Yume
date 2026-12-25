@@ -1,9 +1,30 @@
 name: CI
 
+# What can't change the result here doesn't start it: documents, and the desktop app, which has its own workflow.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "assets/**"
+      - "reference/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "desktopApp/**"
+      - "shared/src/desktopMain/**"
+      - "shared/src/desktopTest/**"
+      - ".github/workflows/desktop.yml"
   pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "assets/**"
+      - "reference/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "desktopApp/**"
+      - "shared/src/desktopMain/**"
+      - "shared/src/desktopTest/**"
+      - ".github/workflows/desktop.yml"
 
 concurrency:
   group: ci-${{ github.ref }}

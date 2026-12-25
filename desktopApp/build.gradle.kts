@@ -148,15 +148,18 @@ tasks.withType<AbstractJPackageTask>().matching { it.targetFormat == TargetForma
         val after = before.replaceFirst("xdg-desktop-menu install", "mkdir -p /usr/share/applications /usr/share/desktop-directories\nxdg-desktop-menu install")
         check(after != before) { "jpackage's postinst no longer calls xdg-desktop-menu: this edit needs another look" }
         script.writeText(after)
-        // A .deb is an ar file. The name of its control archive says how it is compressed (.xz or .zst), so it is kept.
+        // A .deb is an ar file of three members, the control archive before the data. The new one is gzip, which every dpkg reads
+        // and every build machine can write: the one dpkg-deb made may be .zst, which tar cannot write without the zstd tool.
         val members = ByteArrayOutputStream()
         tools.exec.exec {
             commandLine("ar", "t", deb.path)
             standardOutput = members
         }
-        val archive = dir.resolve(members.toString().lines().single { it.startsWith("control.tar") })
-        tools.exec.exec { commandLine("tar", "--owner=0", "--group=0", "--numeric-owner", "-C", control.path, "-caf", archive.path, ".") }
-        tools.exec.exec { commandLine("ar", "r", deb.path, archive.path) }
+        val names = members.toString().lines()
+        val archive = dir.resolve("control.tar.gz")
+        tools.exec.exec { commandLine("tar", "--owner=0", "--group=0", "--numeric-owner", "-C", control.path, "-czf", archive.path, ".") }
+        tools.exec.exec { commandLine("ar", "d", deb.path, names.single { it.startsWith("control.tar") }) }
+        tools.exec.exec { commandLine("ar", "rb", names.single { it.startsWith("data.tar") }, deb.path, archive.path) }
         tools.files.delete { delete(dir) }
     }
 }
